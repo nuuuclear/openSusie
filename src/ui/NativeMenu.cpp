@@ -43,6 +43,10 @@ bool checkedAction(const std::string& action, const Viewer::Settings& settings, 
         return settings.resetZoomOnOpen;
     }
 
+    if (action == "toggle.file_associations") {
+        return settings.registerFileAssociations;
+    }
+
     if (action == "toolbar.left") {
         return !settings.toolbarOnRight;
     }
@@ -464,6 +468,9 @@ void NativeMenu::activate(int id) {
 
     } else if (action == "toggle.reset_zoom_on_open") {
         viewer->setResetZoomOnOpen(!viewer->settings().resetZoomOnOpen);
+
+    } else if (action == "toggle.file_associations") {
+        viewer->setRegisterFileAssociations(!viewer->settings().registerFileAssociations);
 
     } else if (action == "toolbar.left") {
         viewer->setToolbarOnRight(false);

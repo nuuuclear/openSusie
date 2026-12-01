@@ -33,6 +33,7 @@ public:
         bool zoomToCursor = true;
         bool resetZoomOnOpen = true;
         bool toolbarOnRight = false;
+        bool registerFileAssociations = false;
     };
 
     explicit Viewer(App* app);
@@ -76,6 +77,7 @@ public:
     void setZoomToCursor(bool enabled);
     void setResetZoomOnOpen(bool enabled);
     void setToolbarOnRight(bool enabled);
+    void setRegisterFileAssociations(bool enabled);
 
     void rebuildRect();
 private:

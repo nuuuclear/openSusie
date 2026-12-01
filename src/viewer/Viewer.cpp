@@ -15,6 +15,7 @@
 
 #include "app/App.h"
 #include "core/Paths.h"
+#include "core/FileAssociations.h"
 #include "ui/NativeMenu.h"
 #include "ui/WindowTitlebar.h"
 
@@ -665,6 +666,29 @@ void Viewer::setToolbarOnRight(bool enabled) {
     saveSettings();
 }
 
+void Viewer::setRegisterFileAssociations(bool enabled) {
+    if (viewerSettings.registerFileAssociations == enabled) return;
+
+    std::string error;
+    if (!FileAssociations::setEnabled(enabled, pm.getImageFileExtensions(), error)) {
+        SDL_LogError(
+            SDL_LOG_CATEGORY_APPLICATION,
+            "Could not update file associations: %s",
+            error.c_str()
+        );
+        SDL_ShowSimpleMessageBox(
+            SDL_MESSAGEBOX_ERROR,
+            "File associations",
+            error.c_str(),
+            app->ui().toolbarWindow()
+        );
+        return;
+    }
+
+    viewerSettings.registerFileAssociations = enabled;
+    saveSettings();
+}
+
 void Viewer::loadSettings() {
     char* preferencePath = SDL_GetPrefPath("openSusie", "openSusie");
     if (!preferencePath) {
@@ -733,6 +757,9 @@ void Viewer::loadSettings() {
         viewerSettings.toolbarOnRight
         = config.Get<bool>("viewer", "toolbar_on_right", false);
 
+        viewerSettings.registerFileAssociations
+        = config.Get<bool>("file_associations", "enabled", false);
+
         if (config.Sections().count("decoders") != 0) {
             for (const auto& [extension, pluginId] : config.Get("decoders")) {
                 const std::string normalized = normalizeExtension(extension);
@@ -787,6 +814,11 @@ void Viewer::saveSettings() const {
         );
 
         config.InsertEntry("viewer", "toolbar_on_right", viewerSettings.toolbarOnRight);
+        config.InsertEntry(
+            "file_associations",
+            "enabled",
+            viewerSettings.registerFileAssociations
+        );
         for (const auto& [extension, pluginId] : decoderPreferences) {
             config.InsertEntry("decoders", extension, pluginId);
         }
@@ -1194,6 +1226,22 @@ void Viewer::draw() {
 
 void Viewer::loadPlugins(const std::string& dirPath) {
     pm.loadPluginsFromFolder(dirPath);
+    if (viewerSettings.registerFileAssociations) {
+        std::string error;
+        if (!FileAssociations::setEnabled(true, pm.getImageFileExtensions(), error)) {
+            SDL_LogError(
+                SDL_LOG_CATEGORY_APPLICATION,
+                "Could not update file associations: %s",
+                error.c_str()
+            );
+            SDL_ShowSimpleMessageBox(
+                SDL_MESSAGEBOX_ERROR,
+                "File associations",
+                error.c_str(),
+                app->ui().toolbarWindow()
+            );
+        }
+    }
     const std::vector<std::string>& errors = pm.getPluginLoadErrors();
     if (errors.empty()) return;
 

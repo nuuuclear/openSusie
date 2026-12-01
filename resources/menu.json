@@ -122,6 +122,11 @@
           ]
         },
         {
+          "label": "Register supported file types",
+          "action": "toggle.file_associations",
+          "type": "checkbox"
+        },
+        {
           "type": "separator"
         },
         {

@@ -4,6 +4,7 @@ set(openSusie_sources
     app/App.h
     core/FileSystem.cpp
     core/FileSystem.h
+    core/FileAssociations.h
     core/Paths.h
     core/PlatformSymbols.h
     core/Subroutine.h
@@ -43,18 +44,22 @@ openSusie_configure_size_optimizations(openSusie)
 openSusie_disable_broken_mingw_ipo(openSusie)
 
 if(WIN32)
+    target_sources(openSusie PRIVATE core/FileAssociationsWin32.cpp)
     target_sources(openSusie PRIVATE ui/NativeMenuWin32.cpp)
-    target_link_libraries(openSusie PRIVATE user32)
+    target_link_libraries(openSusie PRIVATE user32 advapi32 shell32)
 elseif(APPLE)
     enable_language(OBJCXX)
     set(CMAKE_OBJCXX_STANDARD ${CMAKE_CXX_STANDARD})
     set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+    target_sources(openSusie PRIVATE core/FileAssociationsMac.mm)
     target_sources(openSusie PRIVATE ui/NativeMenuMac.mm)
     find_library(COCOA_FRAMEWORK Cocoa REQUIRED)
-    target_link_libraries(openSusie PRIVATE "${COCOA_FRAMEWORK}")
+    find_library(CORE_SERVICES_FRAMEWORK CoreServices REQUIRED)
+    target_link_libraries(openSusie PRIVATE "${COCOA_FRAMEWORK}" "${CORE_SERVICES_FRAMEWORK}")
 else()
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(GTK3 REQUIRED IMPORTED_TARGET "gtk+-3.0>=3.22")
+    target_sources(openSusie PRIVATE core/FileAssociationsLinux.cpp)
     target_sources(openSusie PRIVATE ui/NativeMenuGtk.cpp)
     target_link_libraries(openSusie PRIVATE PkgConfig::GTK3 pthread m ${CMAKE_DL_LIBS})
 endif()

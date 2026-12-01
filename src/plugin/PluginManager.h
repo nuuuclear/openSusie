@@ -996,6 +996,52 @@ public:
         return result;
     }
 
+    std::vector<std::string> getImageFileExtensions() const {
+        std::vector<std::string> extensions;
+
+        for (const auto& plugin : plugins) {
+            if (plugin.archivePlugin) continue;
+
+            std::size_t start = 0;
+            while (start < plugin.extensions.size()) {
+                const std::size_t end = plugin.extensions.find(';', start);
+                std::string extension = plugin.extensions.substr(
+                    start,
+                    end == std::string::npos ? std::string::npos : end - start
+                );
+
+                const std::size_t first = extension.find_first_not_of(" \t");
+                const std::size_t last = extension.find_last_not_of(" \t");
+                if (first != std::string::npos) {
+                    extension = extension.substr(first, last - first + 1);
+                    if (extension.rfind("*.", 0) == 0) {
+                        extension.erase(0, 2);
+                    } else if (extension.front() == '.') {
+                        extension.erase(0, 1);
+                    }
+
+                    const bool valid
+                    =   !extension.empty()
+                    &&  std::all_of(extension.begin(), extension.end(), [](unsigned char ch) {
+                            return std::isalnum(ch) || ch == '-' || ch == '_' || ch == '.';
+                        });
+                    if (valid) {
+                        std::transform(extension.begin(), extension.end(), extension.begin(),
+                            [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                        if (std::find(extensions.begin(), extensions.end(), extension) == extensions.end()) {
+                            extensions.push_back(std::move(extension));
+                        }
+                    }
+                }
+
+                if (end == std::string::npos) break;
+                start = end + 1;
+            }
+        }
+
+        return extensions;
+    }
+
     const std::vector<LoadedPlugin>& getPlugins() const {
         return plugins;
     }
