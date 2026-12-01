@@ -1,9 +1,9 @@
 add_library(miniz STATIC
-	${CMAKE_CURRENT_SOURCE_DIR}/external/miniz/miniz.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/external/miniz/miniz.c
 )
 
 target_include_directories(miniz PUBLIC
-	${CMAKE_CURRENT_SOURCE_DIR}/external/miniz
+    ${CMAKE_CURRENT_SOURCE_DIR}/external/miniz
 )
 
 add_library(openSusie_xyz SHARED

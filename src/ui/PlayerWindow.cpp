@@ -8,16 +8,16 @@
 
 namespace {
 struct ButtonDefinition {
-	const char* tooltip;
-	int action;
+    const char* tooltip;
+    int action;
     int spriteX;
-	int spriteY;
-	int width;
-	int height;
+    int spriteY;
+    int width;
+    int height;
 };
 
 constexpr ButtonDefinition ButtonDefinitions[] = {
-	{   "btn",
+    {   "btn",
         0,
         0,  0,
         0,  0
@@ -89,50 +89,50 @@ PlayerWindow::~PlayerWindow() {
 }
 
 void PlayerWindow::event(const SDL_Event& event) {
-	const SDL_WindowID PlayerWindowID = SDL_GetWindowID(app->ui().toolbarWindow());
+    const SDL_WindowID PlayerWindowID = SDL_GetWindowID(app->ui().toolbarWindow());
 
-	int titlebarX = 0;
-	int titlebarY = 0;
+    int titlebarX = 0;
+    int titlebarY = 0;
 
-	switch (app->ui().consumeTitlebarAction(UI::Window::Toolbar, &titlebarX, &titlebarY)) {
-		case UI::Action::Close:
-			app->quit();
-			return;
+    switch (app->ui().consumeTitlebarAction(UI::Window::Toolbar, &titlebarX, &titlebarY)) {
+        case UI::Action::Close:
+            app->quit();
+            return;
 
-		case UI::Action::ShowMenu:
-			menu->show(app->ui().toolbarWindow(), titlebarX, titlebarY);
-			return;
+        case UI::Action::ShowMenu:
+            menu->show(app->ui().toolbarWindow(), titlebarX, titlebarY);
+            return;
 
-		case UI::Action::Minimize:
-		case UI::Action::ToggleMaximize:
-		case UI::Action::None:
-			break;
-	}
+        case UI::Action::Minimize:
+        case UI::Action::ToggleMaximize:
+        case UI::Action::None:
+            break;
+    }
 
-	if (event.type == SDL_EVENT_WINDOW_MOUSE_LEAVE
+    if (event.type == SDL_EVENT_WINDOW_MOUSE_LEAVE
     &&  event.window.windowID == PlayerWindowID
     ) {
-		buttons.clearHover();
-		return;
-	}
+        buttons.clearHover();
+        return;
+    }
 
-	if (event.type == SDL_EVENT_MOUSE_MOTION
+    if (event.type == SDL_EVENT_MOUSE_MOTION
     &&  event.motion.windowID == PlayerWindowID
     ) {
-		buttons.updateHover(event.motion.x, event.motion.y);
-		return;
-	}
+        buttons.updateHover(event.motion.x, event.motion.y);
+        return;
+    }
 
-	if (event.type == SDL_EVENT_MOUSE_BUTTON_UP
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_UP
     &&  event.button.windowID == PlayerWindowID
     &&  event.button.button == SDL_BUTTON_LEFT
     ) {
-		Button* button = buttons.hitTest(event.button.x, event.button.y);
+        Button* button = buttons.hitTest(event.button.x, event.button.y);
 
-		if (button) {
-			activateButton(*button);
-		}
-	}
+        if (button) {
+            activateButton(*button);
+        }
+    }
 
     if (event.type == SDL_EVENT_DROP_FILE
     &&  event.drop.windowID == PlayerWindowID
@@ -146,19 +146,19 @@ void PlayerWindow::event(const SDL_Event& event) {
 }
 
 void PlayerWindow::draw() {
-	SDL_Renderer* renderer = app->ui().toolbarRenderer();
-	if (!renderer) return;
+    SDL_Renderer* renderer = app->ui().toolbarRenderer();
+    if (!renderer) return;
 
-	app->ui().drawToolbarTitlebar();
-	if (!buttonTexture) return;
+    app->ui().drawToolbarTitlebar();
+    if (!buttonTexture) return;
 
-	buttons.draw(renderer, buttonTexture);
+    buttons.draw(renderer, buttonTexture);
 }
 
 void PlayerWindow::activateButton(const Button& button) {
-	switch (button.getAction()) {
-		case 0:
-			// viewer->...();
-			break;
-	}
+    switch (button.getAction()) {
+        case 0:
+            // viewer->...();
+            break;
+    }
 }

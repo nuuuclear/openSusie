@@ -351,7 +351,7 @@ bool Viewer::hasImage() const {
 }
 
 void Viewer::saveImageAs() {
-	if (currentImage.pixels.empty()) return;
+    if (currentImage.pixels.empty()) return;
 
     std::filesystem::path outputPath(currentImagePath);
     outputPath.replace_extension();
@@ -392,11 +392,11 @@ void Viewer::saveImageAs() {
         });
     }
 
-	SDL_ShowSaveFileDialog(
-		[](void* userdata, const char* const* filelist, int selectedFilter) {
-			auto* viewer = static_cast<Viewer*>(userdata);
+    SDL_ShowSaveFileDialog(
+        [](void* userdata, const char* const* filelist, int selectedFilter) {
+            auto* viewer = static_cast<Viewer*>(userdata);
 
-			if (!filelist || !filelist[0]) {
+            if (!filelist || !filelist[0]) {
                 if (selectedFilter < 0) {
                     SDL_ShowSimpleMessageBox(
                         SDL_MESSAGEBOX_ERROR,
@@ -408,9 +408,9 @@ void Viewer::saveImageAs() {
                 return;
             }
 
-			std::filesystem::path path(filelist[0]);
+            std::filesystem::path path(filelist[0]);
 
-			if (path.extension().empty()) {
+            if (path.extension().empty()) {
                 if (selectedFilter < 0
                 ||  static_cast<std::size_t>(selectedFilter)
                     >= viewer->saveDialogDefaultExtensions.size()
@@ -420,9 +420,9 @@ void Viewer::saveImageAs() {
                 path += "." + viewer->saveDialogDefaultExtensions[
                     static_cast<std::size_t>(selectedFilter)
                 ];
-			}
+            }
 
-			const DecodedImage& image = viewer->currentImage;
+            const DecodedImage& image = viewer->currentImage;
             const std::string extension = normalizeExtension(
                 path.extension().string()
             );
@@ -473,21 +473,21 @@ void Viewer::saveImageAs() {
                 }
             }
 
-			if (!result) {
-				SDL_ShowSimpleMessageBox(
-					SDL_MESSAGEBOX_ERROR,
-					"Save failed",
-					"Could not save the image",
-					viewer->app->ui().viewerWindow()
-				);
-			}
-		},
-		this,
-		app->ui().viewerWindow(),
-		saveDialogFilters.data(),
-		static_cast<int>(saveDialogFilters.size()),
-		outputPath.string().c_str()
-	);
+            if (!result) {
+                SDL_ShowSimpleMessageBox(
+                    SDL_MESSAGEBOX_ERROR,
+                    "Save failed",
+                    "Could not save the image",
+                    viewer->app->ui().viewerWindow()
+                );
+            }
+        },
+        this,
+        app->ui().viewerWindow(),
+        saveDialogFilters.data(),
+        static_cast<int>(saveDialogFilters.size()),
+        outputPath.string().c_str()
+    );
 }
 
 void Viewer::zoomIn() {
@@ -842,9 +842,9 @@ bool Viewer::loadStaticImage(const std::string& imagePath, LoadedPlugin* plugin)
     if (!createTextureFromImage(image)) return false;
 
     currentImage = std::move(image);
-	currentImageMetadata = currentImage.metadata;
+    currentImageMetadata = currentImage.metadata;
 
-	app->ui().resizeViewer(currentImage.width, currentImage.height + ViewerTitleBarHeight);
+    app->ui().resizeViewer(currentImage.width, currentImage.height + ViewerTitleBarHeight);
 
     return true;
 }

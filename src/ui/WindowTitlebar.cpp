@@ -37,9 +37,9 @@ std::string joinPath(const std::string& base, const char* filename) {
 
 bool isInside(float x, float y, const SDL_FRect& rect) {
     return x >= rect.x
-		&& y >= rect.y
-		&& x <  rect.x + rect.w
-		&& y <  rect.y + rect.h;
+        && y >= rect.y
+        && x <  rect.x + rect.w
+        && y <  rect.y + rect.h;
 }
 
 bool IsWindowFocused(SDL_Window* window) {
@@ -50,186 +50,186 @@ bool IsWindowFocused(SDL_Window* window) {
 } // namespace
 
 WindowTitlebar::~WindowTitlebar() {
-	shutdown();
+    shutdown();
 }
 
 bool WindowTitlebar::initialize(
-	SDL_Renderer* renderer,
-	const Config& newConfig,
-	const std::string& resourcePath
+    SDL_Renderer* renderer,
+    const Config& newConfig,
+    const std::string& resourcePath
 ) {
-	shutdown();
+    shutdown();
 
-	if (!renderer)
-		return false;
+    if (!renderer)
+        return false;
 
-	config = newConfig;
-	config.height = std::max(1, config.height);
-	config.buttonCount = std::clamp(config.buttonCount, 0, 3);
+    config = newConfig;
+    config.height = std::max(1, config.height);
+    config.buttonCount = std::clamp(config.buttonCount, 0, 3);
 
-	if (config.buttonCount >= 1) {
-		closeTexture = loadButtonTexture(
-			renderer,
-			joinPath(resourcePath, "close.bmp")
+    if (config.buttonCount >= 1) {
+        closeTexture = loadButtonTexture(
+            renderer,
+            joinPath(resourcePath, "close.bmp")
         );
-	}
+    }
 
-	if (config.buttonCount >= 2) {
-		maximizeTexture = loadButtonTexture(
-			renderer,
-			joinPath(resourcePath, "full.bmp")
+    if (config.buttonCount >= 2) {
+        maximizeTexture = loadButtonTexture(
+            renderer,
+            joinPath(resourcePath, "full.bmp")
         );
-	}
+    }
 
-	if (config.buttonCount >= 3) {
-		minimizeTexture = loadButtonTexture(
-			renderer,
-			joinPath(resourcePath, "minimize.bmp")
+    if (config.buttonCount >= 3) {
+        minimizeTexture = loadButtonTexture(
+            renderer,
+            joinPath(resourcePath, "minimize.bmp")
         );
-	}
+    }
 
-	const bool texturesLoaded
+    const bool texturesLoaded
     =   (config.buttonCount < 1 || closeTexture != nullptr)
     &&  (config.buttonCount < 2 || maximizeTexture != nullptr)
     &&  (config.buttonCount < 3 || minimizeTexture != nullptr);
 
-	if (!texturesLoaded) {
-		shutdown();
-		return false;
-	}
+    if (!texturesLoaded) {
+        shutdown();
+        return false;
+    }
 
-	font = TR_CreateFont(renderer, 12);
-	TR_AddFontFile(font, joinPath(resourcePath, "PixelMplus12.ttf").c_str(), 0);
-	TR_SetRenderMode(font, TR_RENDER_PIXEL_PERFECT);
+    font = TR_CreateFont(renderer, 12);
+    TR_AddFontFile(font, joinPath(resourcePath, "PixelMplus12.ttf").c_str(), 0);
+    TR_SetRenderMode(font, TR_RENDER_PIXEL_PERFECT);
 
-	resetPress();
-	pendingAction = Action::None;
+    resetPress();
+    pendingAction = Action::None;
 
-	return true;
+    return true;
 }
 
 void WindowTitlebar::shutdown() {
-	if (closeTexture) {
-		SDL_DestroyTexture(closeTexture);
-		closeTexture = nullptr;
-	}
+    if (closeTexture) {
+        SDL_DestroyTexture(closeTexture);
+        closeTexture = nullptr;
+    }
 
-	if (minimizeTexture) {
-		SDL_DestroyTexture(minimizeTexture);
-		minimizeTexture = nullptr;
-	}
+    if (minimizeTexture) {
+        SDL_DestroyTexture(minimizeTexture);
+        minimizeTexture = nullptr;
+    }
 
-	if (maximizeTexture) {
-		SDL_DestroyTexture(maximizeTexture);
-		maximizeTexture = nullptr;
-	}
+    if (maximizeTexture) {
+        SDL_DestroyTexture(maximizeTexture);
+        maximizeTexture = nullptr;
+    }
 
-	if (font) {
-		TR_DestroyFont(font);
-		font = nullptr;
-	}
+    if (font) {
+        TR_DestroyFont(font);
+        font = nullptr;
+    }
 
-	resetPress();
-	pendingAction = Action::None;
-	actionX = 0;
-	actionY = 0;
+    resetPress();
+    pendingAction = Action::None;
+    actionX = 0;
+    actionY = 0;
 }
 
 SDL_Texture* WindowTitlebar::loadButtonTexture(SDL_Renderer* renderer, const std::string& path) {
-	if (!renderer || path.empty())
-		return nullptr;
+    if (!renderer || path.empty())
+        return nullptr;
 
-	SDL_Surface* surface = SDL_LoadBMP(path.c_str());
+    SDL_Surface* surface = SDL_LoadBMP(path.c_str());
 
-	if (!surface) {
-		SDL_Log("WindowTitlebar: Failed to load %s: %s",
-			path.c_str(),
-			SDL_GetError());
+    if (!surface) {
+        SDL_Log("WindowTitlebar: Failed to load %s: %s",
+            path.c_str(),
+            SDL_GetError());
 
-		return nullptr;
-	}
+        return nullptr;
+    }
 
-	const Uint32 transparentColor = SDL_MapSurfaceRGB(surface, 0, 0, 0);
+    const Uint32 transparentColor = SDL_MapSurfaceRGB(surface, 0, 0, 0);
 
-	if (!SDL_SetSurfaceColorKey(surface, true, transparentColor)) {
-		SDL_Log("WindowTitlebar: Failed to set color key for %s: %s",
-			path.c_str(),
-			SDL_GetError());
+    if (!SDL_SetSurfaceColorKey(surface, true, transparentColor)) {
+        SDL_Log("WindowTitlebar: Failed to set color key for %s: %s",
+            path.c_str(),
+            SDL_GetError());
 
-		SDL_DestroySurface(surface);
-		return nullptr;
-	}
+        SDL_DestroySurface(surface);
+        return nullptr;
+    }
 
-	SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
+    SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
 
-	if (!texture) {
-		SDL_Log("WindowTitlebar: Failed to create texture for %s: %s",
-			path.c_str(),
-			SDL_GetError()
+    if (!texture) {
+        SDL_Log("WindowTitlebar: Failed to create texture for %s: %s",
+            path.c_str(),
+            SDL_GetError()
         );
-	} else {
+    } else {
         SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE);
     }
 
-	SDL_DestroySurface(surface);
+    SDL_DestroySurface(surface);
 
-	return texture;
+    return texture;
 }
 
 
 int WindowTitlebar::buttonAt(SDL_Window* window, float x, float y) const {
-	if (!window || config.buttonCount <= 0)
-		return -1;
+    if (!window || config.buttonCount <= 0)
+        return -1;
 
-	int windowWidth = 0;
-	SDL_GetWindowSize(window, &windowWidth, nullptr);
+    int windowWidth = 0;
+    SDL_GetWindowSize(window, &windowWidth, nullptr);
 
-	SDL_Texture* textures[] = {
-		closeTexture,
-		maximizeTexture,
-		minimizeTexture
-	};
+    SDL_Texture* textures[] = {
+        closeTexture,
+        maximizeTexture,
+        minimizeTexture
+    };
 
     float buttonRight = static_cast<float>(windowWidth) - config.rightGap;
 
-	for (int i = 0; i < config.buttonCount; ++i) {
-		SDL_Texture* texture = textures[i];
+    for (int i = 0; i < config.buttonCount; ++i) {
+        SDL_Texture* texture = textures[i];
 
-		if (!texture)
-			continue;
+        if (!texture)
+            continue;
 
-		float width = 0.0f;
-		float height = 0.0f;
+        float width = 0.0f;
+        float height = 0.0f;
 
-		SDL_GetTextureSize(texture, &width, &height);
+        SDL_GetTextureSize(texture, &width, &height);
 
-		const float buttonY = (config.height - height) * 0.5f;
-		const float buttonX = buttonRight - width;
+        const float buttonY = (config.height - height) * 0.5f;
+        const float buttonX = buttonRight - width;
 
-		if (x >= buttonX && x < buttonRight
+        if (x >= buttonX && x < buttonRight
         &&  y >= buttonY && y < buttonY + height
         ) {
-			return i;
-		}
+            return i;
+        }
 
-		buttonRight -= width + config.buttonGap;
-	}
+        buttonRight -= width + config.buttonGap;
+    }
 
-	return -1;
+    return -1;
 }
 
 void WindowTitlebar::handleEvent(SDL_Window* window, const SDL_Event& event, UI& ui) {
-	if (!window) return;
+    if (!window) return;
 
-	const Uint32 windowID = SDL_GetWindowID(window);
+    const Uint32 windowID = SDL_GetWindowID(window);
 
-	if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-		if (event.button.windowID != windowID)
-			return;
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        if (event.button.windowID != windowID)
+            return;
 
-		if (event.button.button == SDL_BUTTON_LEFT) {
-			
+        if (event.button.button == SDL_BUTTON_LEFT) {
+            
             if (event.button.y < 0.0f
             ||  event.button.y >= static_cast<float>(config.height)
             ) {
@@ -255,142 +255,142 @@ void WindowTitlebar::handleEvent(SDL_Window* window, const SDL_Event& event, UI&
 
             return;
         } else if (event.button.button == SDL_BUTTON_RIGHT) {
-			if (event.button.y < 0.0f || event.button.y >= static_cast<float>(config.height)) {
-				return;
-			}
+            if (event.button.y < 0.0f || event.button.y >= static_cast<float>(config.height)) {
+                return;
+            }
 
-			pendingAction = Action::ShowMenu;
+            pendingAction = Action::ShowMenu;
 
-			float globalX = 0.0f;
-			float globalY = 0.0f;
+            float globalX = 0.0f;
+            float globalY = 0.0f;
 
-			SDL_GetGlobalMouseState(&globalX, &globalY);
+            SDL_GetGlobalMouseState(&globalX, &globalY);
 
-			actionX = static_cast<int>(globalX);
-			actionY = static_cast<int>(globalY);
+            actionX = static_cast<int>(globalX);
+            actionY = static_cast<int>(globalY);
 
-			return;
+            return;
         } else {
             return;
         }
-	}
+    }
 
-	if (event.type == SDL_EVENT_MOUSE_MOTION) {
-		if (event.motion.windowID != windowID)
-			return;
+    if (event.type == SDL_EVENT_MOUSE_MOTION) {
+        if (event.motion.windowID != windowID)
+            return;
 
-		if (pressedMouseButton != SDL_BUTTON_LEFT)
-			return;
+        if (pressedMouseButton != SDL_BUTTON_LEFT)
+            return;
 
-		if (pressedButton != DragButton)
-			return;
+        if (pressedButton != DragButton)
+            return;
 
-		float globalX = 0.0f;
-		float globalY = 0.0f;
+        float globalX = 0.0f;
+        float globalY = 0.0f;
 
-		SDL_GetGlobalMouseState(&globalX, &globalY);
+        SDL_GetGlobalMouseState(&globalX, &globalY);
 
-		const float deltaX = globalX - dragStartGlobalX;
-		const float deltaY = globalY - dragStartGlobalY;
+        const float deltaX = globalX - dragStartGlobalX;
+        const float deltaY = globalY - dragStartGlobalY;
 
-		if (!pressDragged) {
-			if (deltaX * deltaX + deltaY * deltaY < DragThreshold * DragThreshold) {
-				return;
-			}
+        if (!pressDragged) {
+            if (deltaX * deltaX + deltaY * deltaY < DragThreshold * DragThreshold) {
+                return;
+            }
 
-			pressDragged = true;
+            pressDragged = true;
 
-			const bool viewerIsMaximized
+            const bool viewerIsMaximized
             =   window == ui.viewerWindow()
             &&  (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0;
 
-			if (viewerIsMaximized) {
-				ui.restoreViewerForTitlebarDrag(
-					globalX,
-					globalY,
-					event.motion.x,
-					event.motion.y
-				);
+            if (viewerIsMaximized) {
+                ui.restoreViewerForTitlebarDrag(
+                    globalX,
+                    globalY,
+                    event.motion.x,
+                    event.motion.y
+                );
 
-				dragStartGlobalX = globalX;
-				dragStartGlobalY = globalY;
-				return;
-			}
-		}
+                dragStartGlobalX = globalX;
+                dragStartGlobalY = globalY;
+                return;
+            }
+        }
 
-		int windowX = 0;
-		int windowY = 0;
-		SDL_GetWindowPosition(window, &windowX, &windowY);
+        int windowX = 0;
+        int windowY = 0;
+        SDL_GetWindowPosition(window, &windowX, &windowY);
 
-		const int targetX = windowX + static_cast<int>(std::lround(deltaX));
-		const int targetY = windowY + static_cast<int>(std::lround(deltaY));
-		ui.moveWindowFromTitlebar(window, targetX, targetY);
+        const int targetX = windowX + static_cast<int>(std::lround(deltaX));
+        const int targetY = windowY + static_cast<int>(std::lround(deltaY));
+        ui.moveWindowFromTitlebar(window, targetX, targetY);
 
-		dragStartGlobalX = globalX;
-		dragStartGlobalY = globalY;
+        dragStartGlobalX = globalX;
+        dragStartGlobalY = globalY;
 
-		return;
-	}
+        return;
+    }
 
-	if (event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
-		if (event.button.windowID != windowID)
-			return;
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+        if (event.button.windowID != windowID)
+            return;
 
-		if (event.button.button != pressedMouseButton)
-			return;
+        if (event.button.button != pressedMouseButton)
+            return;
 
-		if (pressedButton >= 0 && !pressDragged) {
-			const int releasedButton = buttonAt(
+        if (pressedButton >= 0 && !pressDragged) {
+            const int releasedButton = buttonAt(
                 window,
                 event.button.x,
                 event.button.y
             );
 
-			if (releasedButton == pressedButton) {
-				switch (pressedButton) {
-					case 0:
-						pendingAction = Action::Close;
-						break;
+            if (releasedButton == pressedButton) {
+                switch (pressedButton) {
+                    case 0:
+                        pendingAction = Action::Close;
+                        break;
 
-					case 1:
-						pendingAction = Action::ToggleMaximize;
-						break;
+                    case 1:
+                        pendingAction = Action::ToggleMaximize;
+                        break;
 
-					case 2:
-						pendingAction = Action::Minimize;
-						break;
+                    case 2:
+                        pendingAction = Action::Minimize;
+                        break;
 
-					default:
-						break;
-				}
+                    default:
+                        break;
+                }
 
-				float globalX = 0.0f;
-				float globalY = 0.0f;
+                float globalX = 0.0f;
+                float globalY = 0.0f;
 
-				SDL_GetGlobalMouseState(&globalX, &globalY);
+                SDL_GetGlobalMouseState(&globalX, &globalY);
 
-				actionX = static_cast<int>(globalX);
-				actionY = static_cast<int>(globalY);
-			}
-		}
+                actionX = static_cast<int>(globalX);
+                actionY = static_cast<int>(globalY);
+            }
+        }
 
-		resetPress();
-	}
+        resetPress();
+    }
 }
 
 void WindowTitlebar::draw(SDL_Window* window, SDL_Renderer* renderer, const std::string& title) {
-	if (!window || !renderer)
-		return;
+    if (!window || !renderer)
+        return;
 
-	int windowWidth = 0;
-	SDL_GetWindowSize(window, &windowWidth, nullptr);
+    int windowWidth = 0;
+    SDL_GetWindowSize(window, &windowWidth, nullptr);
 
-	SDL_FRect titlebarRect{
-		0.0f,
-		0.0f,
-		static_cast<float>(windowWidth),
-		static_cast<float>(config.height)
-	};
+    SDL_FRect titlebarRect{
+        0.0f,
+        0.0f,
+        static_cast<float>(windowWidth),
+        static_cast<float>(config.height)
+    };
 
     if (IsWindowFocused(window)) {
         SDL_SetRenderDrawColor(
@@ -410,7 +410,7 @@ void WindowTitlebar::draw(SDL_Window* window, SDL_Renderer* renderer, const std:
         );
     }
 
-	SDL_RenderFillRect(renderer, &titlebarRect);
+    SDL_RenderFillRect(renderer, &titlebarRect);
 
     SDL_Texture* textures[] = {
         closeTexture,
@@ -443,38 +443,38 @@ void WindowTitlebar::draw(SDL_Window* window, SDL_Renderer* renderer, const std:
         buttonRight -= width + config.buttonGap;
     }
 
-	if (config.showTitle && !title.empty()) {
-		const int titleX = 6;
-		const int titleY = static_cast<int>(SDL_roundf((config.height - TR_LineHeight(font)) * 0.5f));
+    if (config.showTitle && !title.empty()) {
+        const int titleX = 6;
+        const int titleY = static_cast<int>(SDL_roundf((config.height - TR_LineHeight(font)) * 0.5f));
 
-		TR_DrawText(
-			font,
-			static_cast<float>(titleX),
-			static_cast<float>(titleY),
-			title.c_str(),
-			TextColor
-		);
-	}
+        TR_DrawText(
+            font,
+            static_cast<float>(titleX),
+            static_cast<float>(titleY),
+            title.c_str(),
+            TextColor
+        );
+    }
 }
 
 WindowTitlebar::Action WindowTitlebar::consumeAction(int* x, int* y) {
-	const Action result = pendingAction;
+    const Action result = pendingAction;
 
-	if (x)
-		*x = actionX;
+    if (x)
+        *x = actionX;
 
-	if (y)
-		*y = actionY;
+    if (y)
+        *y = actionY;
 
-	pendingAction = Action::None;
+    pendingAction = Action::None;
 
-	return result;
+    return result;
 }
 
 void WindowTitlebar::resetPress() {
-	pressedButton = -1;
-	pressedMouseButton = 0;
-	pressDragged = false;
-	dragStartGlobalX = 0.0f;
-	dragStartGlobalY = 0.0f;
+    pressedButton = -1;
+    pressedMouseButton = 0;
+    pressDragged = false;
+    dragStartGlobalX = 0.0f;
+    dragStartGlobalY = 0.0f;
 }

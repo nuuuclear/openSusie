@@ -25,5 +25,5 @@ private:
     ButtonPanel buttons;
     WindowTitlebar titlebar;
 
-	void activateButton(const Button& button);
+    void activateButton(const Button& button);
 };

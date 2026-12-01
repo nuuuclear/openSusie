@@ -9,67 +9,67 @@ class UI;
 
 class WindowTitlebar {
 public:
-	enum class Action {
-		None,
-		Close,
-		Minimize,
-		ToggleMaximize,
-		ShowMenu
-	};
+    enum class Action {
+        None,
+        Close,
+        Minimize,
+        ToggleMaximize,
+        ShowMenu
+    };
 
-	struct Config {
-		int height = 18;
-		int buttonCount = 3;
-		float rightGap 	= 4;
-		float buttonGap = 2;
-		bool showTitle = true;
-	};
+    struct Config {
+        int height = 18;
+        int buttonCount = 3;
+        float rightGap     = 4;
+        float buttonGap = 2;
+        bool showTitle = true;
+    };
 
-	WindowTitlebar() = default;
-	~WindowTitlebar();
+    WindowTitlebar() = default;
+    ~WindowTitlebar();
 
-	WindowTitlebar(const WindowTitlebar&) = delete;
-	WindowTitlebar& operator=(const WindowTitlebar&) = delete;
+    WindowTitlebar(const WindowTitlebar&) = delete;
+    WindowTitlebar& operator=(const WindowTitlebar&) = delete;
 
-	bool initialize(SDL_Renderer* renderer, const Config& config, const std::string& resourcePath);
+    bool initialize(SDL_Renderer* renderer, const Config& config, const std::string& resourcePath);
 
-	void shutdown();
+    void shutdown();
 
-	void handleEvent(SDL_Window* window, const SDL_Event& event, UI& ui);
+    void handleEvent(SDL_Window* window, const SDL_Event& event, UI& ui);
 
-	void draw(SDL_Window* window, SDL_Renderer* renderer, const std::string& title = {});
+    void draw(SDL_Window* window, SDL_Renderer* renderer, const std::string& title = {});
 
-	Action consumeAction(int* x = nullptr, int* y = nullptr);
+    Action consumeAction(int* x = nullptr, int* y = nullptr);
 
-	int height() const { return config.height; }
+    int height() const { return config.height; }
 
 private:
-	Config config{};
+    Config config{};
 
-	SDL_Texture* closeTexture = nullptr;
-	SDL_Texture* minimizeTexture = nullptr;
-	SDL_Texture* maximizeTexture = nullptr;
+    SDL_Texture* closeTexture = nullptr;
+    SDL_Texture* minimizeTexture = nullptr;
+    SDL_Texture* maximizeTexture = nullptr;
 
-	TR_Font* font = nullptr;
+    TR_Font* font = nullptr;
 
-	int pressedButton = -1;
-	Uint8 pressedMouseButton = 0;
+    int pressedButton = -1;
+    Uint8 pressedMouseButton = 0;
 
-	bool pressDragged = false;
+    bool pressDragged = false;
 
-	Action pendingAction = Action::None;
-	int actionX = 0;
-	int actionY = 0;
+    Action pendingAction = Action::None;
+    int actionX = 0;
+    int actionY = 0;
 
-	float dragStartGlobalX = 0.0f;
-	float dragStartGlobalY = 0.0f;
+    float dragStartGlobalX = 0.0f;
+    float dragStartGlobalY = 0.0f;
 
-	int buttonAt(SDL_Window* window, float x, float y) const;
+    int buttonAt(SDL_Window* window, float x, float y) const;
 
-	static SDL_Texture* loadButtonTexture(
-		SDL_Renderer* renderer,
-		const std::string& path
+    static SDL_Texture* loadButtonTexture(
+        SDL_Renderer* renderer,
+        const std::string& path
     );
 
-	void resetPress();
+    void resetPress();
 };
