@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginHostProtocol.h"
+#include "core/Utf8Path.h"
 
 #include <windows.h>
 
@@ -58,18 +59,9 @@ inline bool runPluginHost(
         return false;
     }
 
-    std::array<wchar_t, 32768> executableBuffer{};
-    const DWORD executableLength = GetModuleFileNameW(
-        nullptr,
-        executableBuffer.data(),
-        static_cast<DWORD>(executableBuffer.size())
-    );
-    if (executableLength == 0 || executableLength >= executableBuffer.size()) {
-        error = "Could not locate the application executable";
-        return false;
-    }
     const std::filesystem::path hostPath
-    =   std::filesystem::path(std::wstring(executableBuffer.data(), executableLength))
+    =   Utf8Path::fromUtf8(pluginPath)
+    .   parent_path()
     .   parent_path()
     /   L"openSusie_plugin_host32.exe";
 

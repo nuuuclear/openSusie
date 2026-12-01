@@ -88,10 +88,14 @@ public:
     PluginManager& operator=(const PluginManager&) = delete;
 
     void loadPluginsFromFolder(const std::string& folderPath) {
+        loadPluginsFromFolder(fs::path(folderPath));
+    }
+
+    void loadPluginsFromFolder(const fs::path& folderPath) {
         pluginLoadErrors.clear();
         if (!fs::exists(folderPath)) {
             recordPluginLoadError(
-                folderPath,
+                folderPath.string(),
                 "Plugin folder does not exist"
             );
             return;
@@ -99,7 +103,7 @@ public:
 
         if (!fs::is_directory(folderPath)) {
             recordPluginLoadError(
-                folderPath,
+                folderPath.string(),
                 "Plugin path is not a directory"
             );
             return;

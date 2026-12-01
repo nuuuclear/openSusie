@@ -5,6 +5,9 @@ set(openSusie_sources
     core/FileSystem.cpp
     core/FileSystem.h
     core/FileAssociations.h
+    core/ThumbnailGenerator.cpp
+    core/ThumbnailGenerator.h
+    core/Utf8Path.h
     core/Paths.h
     core/PlatformSymbols.h
     core/Subroutine.h
@@ -56,12 +59,66 @@ elseif(APPLE)
     find_library(COCOA_FRAMEWORK Cocoa REQUIRED)
     find_library(CORE_SERVICES_FRAMEWORK CoreServices REQUIRED)
     target_link_libraries(openSusie PRIVATE "${COCOA_FRAMEWORK}" "${CORE_SERVICES_FRAMEWORK}")
+
+    find_library(QUICKLOOK_FRAMEWORK QuickLook REQUIRED)
+    find_library(CORE_GRAPHICS_FRAMEWORK CoreGraphics REQUIRED)
+    add_library(openSusie_quicklook MODULE
+        core/QuickLookGenerator.mm
+        core/ThumbnailGenerator.cpp
+    )
+    target_include_directories(openSusie_quicklook PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(openSusie_quicklook PRIVATE
+        openSusie_susie_sdk
+        stbImageWrite
+        "${QUICKLOOK_FRAMEWORK}"
+        "${CORE_SERVICES_FRAMEWORK}"
+        "${CORE_GRAPHICS_FRAMEWORK}"
+    )
+    set_target_properties(openSusie_quicklook PROPERTIES
+        BUNDLE TRUE
+        BUNDLE_EXTENSION "qlgenerator"
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/resources/QuickLookInfo.plist"
+        LIBRARY_OUTPUT_DIRECTORY "${openSusie_runtime_output_directory}/openSusie.app/Contents/Library/QuickLook"
+        OUTPUT_NAME "openSusie"
+        PREFIX ""
+    )
+    add_dependencies(openSusie openSusie_quicklook)
 else()
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(GTK3 REQUIRED IMPORTED_TARGET "gtk+-3.0>=3.22")
     target_sources(openSusie PRIVATE core/FileAssociationsLinux.cpp)
     target_sources(openSusie PRIVATE ui/NativeMenuGtk.cpp)
     target_link_libraries(openSusie PRIVATE PkgConfig::GTK3 pthread m ${CMAKE_DL_LIBS})
+endif()
+
+if(WIN32)
+    add_library(openSusie_thumbnail_provider SHARED
+        core/ThumbnailGenerator.cpp
+        core/ThumbnailProviderWin32.cpp
+    )
+    if(MSVC)
+        target_sources(openSusie_thumbnail_provider PRIVATE core/ThumbnailProviderWin32.def)
+    endif()
+    target_include_directories(openSusie_thumbnail_provider PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(openSusie_thumbnail_provider PRIVATE
+        openSusie_susie_sdk
+        stbImageWrite
+        advapi32
+        gdi32
+        ole32
+        shell32
+    )
+    openSusie_configure_size_optimizations(openSusie_thumbnail_provider)
+    openSusie_disable_broken_mingw_ipo(openSusie_thumbnail_provider)
+    set_target_properties(openSusie_thumbnail_provider PROPERTIES
+        OUTPUT_NAME "openSusie_thumbnail_provider"
+        PREFIX ""
+        RUNTIME_OUTPUT_DIRECTORY "${openSusie_runtime_output_directory}"
+    )
+    add_dependencies(openSusie openSusie_thumbnail_provider)
+    install(TARGETS openSusie_thumbnail_provider
+        RUNTIME DESTINATION "."
+    )
 endif()
 
 set_target_properties(openSusie PROPERTIES

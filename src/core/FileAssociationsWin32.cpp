@@ -10,6 +10,8 @@
 
 namespace {
 constexpr wchar_t ClassesKey[] = L"Software\\Classes\\";
+constexpr wchar_t ThumbnailProviderClassId[] = L"{6A829832-7D90-4C79-9B3C-277FD41E2AB6}";
+constexpr wchar_t ThumbnailHandlerInterfaceId[] = L"{E357FCCD-A995-4576-B01F-234630154E96}";
 
 bool setStringValue(HKEY root, const std::wstring& key, const wchar_t* name, const std::wstring& value) {
     HKEY handle = nullptr;
@@ -111,7 +113,11 @@ std::vector<std::wstring> readRegisteredExtensions() {
     return extensions;
 }
 
-bool applyExtension(const std::wstring& executable, const std::wstring& extension, bool enabled) {
+bool applyExtension(
+    const std::wstring& executable,
+    const std::wstring& extension,
+    bool enabled
+) {
     const std::wstring fileExtension = L"." + extension;
     const std::wstring progId = L"openSusie." + extension;
     const std::wstring extensionKey = std::wstring(ClassesKey) + fileExtension;
@@ -121,6 +127,8 @@ bool applyExtension(const std::wstring& executable, const std::wstring& extensio
     const std::wstring contextMenuKey
         = std::wstring(ClassesKey) + L"SystemFileAssociations\\" + fileExtension
         + L"\\shell\\openSusie";
+    const std::wstring thumbnailKey
+        = extensionKey + L"\\ShellEx\\" + ThumbnailHandlerInterfaceId;
 
     if (enabled) {
         bool succeeded = setStringValue(HKEY_CURRENT_USER, progIdKey, nullptr, L"openSusie image")
@@ -132,7 +140,13 @@ bool applyExtension(const std::wstring& executable, const std::wstring& extensio
             && setStringValue(HKEY_CURRENT_USER, contextMenuKey, L"Icon", quotedExecutable)
             && setStringValue(HKEY_CURRENT_USER, contextMenuKey + L"\\command", nullptr, command)
             && ensureKey(HKEY_CURRENT_USER, progIdKey + L"\\SupportedTypes")
-            && setStringValue(HKEY_CURRENT_USER, progIdKey + L"\\SupportedTypes", fileExtension.c_str(), L"");
+            && setStringValue(HKEY_CURRENT_USER, progIdKey + L"\\SupportedTypes", fileExtension.c_str(), L"")
+            && setStringValue(
+                HKEY_CURRENT_USER,
+                thumbnailKey,
+                nullptr,
+                ThumbnailProviderClassId
+            );
 
         if (succeeded && getDefaultValue(extensionKey).empty()) {
             succeeded = setStringValue(HKEY_CURRENT_USER, extensionKey, nullptr, progId);
@@ -144,6 +158,7 @@ bool applyExtension(const std::wstring& executable, const std::wstring& extensio
     removeValue(extensionKey + L"\\OpenWithProgids", progId.c_str());
     removeValue(progIdKey + L"\\SupportedTypes", fileExtension.c_str());
     deleteTree(contextMenuKey);
+    deleteTree(thumbnailKey);
     deleteTree(progIdKey);
     return true;
 }
@@ -163,6 +178,33 @@ bool setEnabled(bool enabled, const std::vector<std::string>& extensions, std::s
     }
 
     const std::wstring stateKey = L"Software\\openSusie\\FileAssociations";
+    const std::wstring thumbnailClassKey
+        = std::wstring(ClassesKey) + L"CLSID\\" + ThumbnailProviderClassId;
+    const std::filesystem::path providerPath
+        = std::filesystem::path(executable).parent_path() / L"openSusie_thumbnail_provider.dll";
+    if (enabled && !std::filesystem::exists(providerPath)) {
+        error = "The openSusie thumbnail provider DLL is missing.";
+        return false;
+    }
+
+    if (enabled
+        && (!setStringValue(HKEY_CURRENT_USER, thumbnailClassKey, nullptr, L"openSusie Thumbnail Provider")
+            || !setStringValue(
+                HKEY_CURRENT_USER,
+                thumbnailClassKey + L"\\InprocServer32",
+                nullptr,
+                providerPath.wstring()
+            )
+            || !setStringValue(
+                HKEY_CURRENT_USER,
+                thumbnailClassKey + L"\\InprocServer32",
+                L"ThreadingModel",
+                L"Apartment"
+            ))) {
+        error = "Windows could not register the openSusie thumbnail provider.";
+        return false;
+    }
+
     std::vector<std::wstring> requested;
     for (const std::string& extensionValue : extensions) {
         if (extensionValue.empty()) continue;
@@ -212,7 +254,10 @@ bool setEnabled(bool enabled, const std::vector<std::string>& extensions, std::s
         return false;
     }
 
-    if (!enabled) deleteTree(stateKey);
+    if (!enabled) {
+        deleteTree(stateKey);
+        deleteTree(thumbnailClassKey);
+    }
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     return true;
 }

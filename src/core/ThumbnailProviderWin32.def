@@ -1,0 +1,4 @@
+LIBRARY openSusie_thumbnail_provider
+EXPORTS
+    DllCanUnloadNow PRIVATE
+    DllGetClassObject PRIVATE

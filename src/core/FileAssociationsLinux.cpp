@@ -208,9 +208,11 @@ bool setEnabled(bool enabled, const std::vector<std::string>& extensions, std::s
     }
 
     const std::filesystem::path applicationsDirectory = dataDirectory / "applications";
+    const std::filesystem::path thumbnailerDirectory = dataDirectory / "thumbnailers";
     const std::filesystem::path mimeDirectory = dataDirectory / "mime";
     const std::filesystem::path mimePackage = mimeDirectory / "packages" / "opensusie.xml";
     const std::filesystem::path desktopFile = applicationsDirectory / "openSusie.desktop";
+    const std::filesystem::path thumbnailerFile = thumbnailerDirectory / "openSusie.thumbnailer";
     const std::filesystem::path mimeApps = applicationsDirectory / "mimeapps.list";
     const std::filesystem::path extensionState = applicationsDirectory / "openSusie-extensions.list";
     std::error_code fileError;
@@ -239,6 +241,11 @@ bool setEnabled(bool enabled, const std::vector<std::string>& extensions, std::s
         std::filesystem::create_directories(applicationsDirectory, fileError);
         if (fileError) {
             error = "Could not create the user applications directory: " + fileError.message();
+            return false;
+        }
+        std::filesystem::create_directories(thumbnailerDirectory, fileError);
+        if (fileError) {
+            error = "Could not create the user thumbnailer directory: " + fileError.message();
             return false;
         }
 
@@ -288,6 +295,23 @@ bool setEnabled(bool enabled, const std::vector<std::string>& extensions, std::s
             return false;
         }
 
+        std::ofstream thumbnailerOutput(thumbnailerFile, std::ios::trunc);
+        if (!thumbnailerOutput) {
+            error = "Could not write the openSusie thumbnailer entry.";
+            return false;
+        }
+        thumbnailerOutput << "[Thumbnailer Entry]\n"
+                          << "Exec=" << desktopQuote(executable.string())
+                          << " --thumbnail %i %o %s\n"
+                          << "MimeType=";
+        for (const std::string& mime : mimeTypes) thumbnailerOutput << mime << ';';
+        thumbnailerOutput << '\n';
+        thumbnailerOutput.close();
+        if (!thumbnailerOutput.good()) {
+            error = "Could not finish writing the openSusie thumbnailer entry.";
+            return false;
+        }
+
         if (!updateMimeDatabase(mimeDirectory)) {
             error = "Could not update the MIME database. Install update-mime-database and try again.";
             return false;
@@ -319,6 +343,11 @@ bool setEnabled(bool enabled, const std::vector<std::string>& extensions, std::s
         std::filesystem::remove(desktopFile, fileError);
         if (fileError) {
             error = "Could not remove the openSusie desktop entry: " + fileError.message();
+            return false;
+        }
+        std::filesystem::remove(thumbnailerFile, fileError);
+        if (fileError) {
+            error = "Could not remove the openSusie thumbnailer entry: " + fileError.message();
             return false;
         }
         if (!updateMimeDatabase(mimeDirectory)) {

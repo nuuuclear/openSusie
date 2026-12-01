@@ -122,7 +122,7 @@
           ]
         },
         {
-          "label": "Register supported file types",
+          "label": "Register file associations",
           "action": "toggle.file_associations",
           "type": "checkbox"
         },

@@ -1,4 +1,5 @@
 #include "FileAssociations.h"
+#include "core/Utf8Path.h"
 
 #include <CoreServices/CoreServices.h>
 #include <SDL3/SDL.h>
@@ -31,6 +32,29 @@ std::filesystem::path statePath() {
     const std::filesystem::path result = std::filesystem::path(preferencePath) / "file-associations";
     SDL_free(preferencePath);
     return result;
+}
+
+CFURLRef quickLookGeneratorUrl(CFBundleRef appBundle) {
+    CFURLRef appUrl = CFBundleCopyBundleURL(appBundle);
+    if (!appUrl) return nullptr;
+    CFStringRef appPathString = CFURLCopyFileSystemPath(appUrl, kCFURLPOSIXPathStyle);
+    CFRelease(appUrl);
+    if (!appPathString) return nullptr;
+
+    const std::filesystem::path appPath = Utf8Path::fromUtf8(toUtf8(appPathString));
+    CFRelease(appPathString);
+    const std::filesystem::path generatorPath = appPath
+        / "Contents" / "Library" / "QuickLook" / "openSusie.qlgenerator";
+    CFStringRef generatorPathString = fromUtf8(generatorPath.string());
+    if (!generatorPathString) return nullptr;
+    CFURLRef generatorUrl = CFURLCreateWithFileSystemPath(
+        kCFAllocatorDefault,
+        generatorPathString,
+        kCFURLPOSIXPathStyle,
+        true
+    );
+    CFRelease(generatorPathString);
+    return generatorUrl;
 }
 
 std::map<std::string, std::string> readState(const std::filesystem::path& path) {
@@ -84,6 +108,34 @@ bool setEnabled(bool enabled, const std::vector<std::string>& extensions, std::s
     }
     CFRelease(bundleUrl);
 
+    CFURLRef generatorUrl = quickLookGeneratorUrl(bundle);
+    if (!generatorUrl) {
+        error = "Could not locate the openSusie Quick Look thumbnail generator.";
+        return false;
+    }
+    const std::filesystem::path generatorPath = [&]() {
+        CFStringRef path = CFURLCopyFileSystemPath(generatorUrl, kCFURLPOSIXPathStyle);
+        if (!path) return std::filesystem::path{};
+        const std::filesystem::path result = Utf8Path::fromUtf8(toUtf8(path));
+        CFRelease(path);
+        return result;
+    }();
+    if (enabled && !std::filesystem::exists(generatorPath)) {
+        CFRelease(generatorUrl);
+        error = "The openSusie Quick Look thumbnail generator is missing.";
+        return false;
+    }
+    if (enabled) {
+        if (LSRegisterURL(generatorUrl, true) != noErr) {
+            CFRelease(generatorUrl);
+            error = "Could not register the openSusie Quick Look thumbnail generator.";
+            return false;
+        }
+    } else {
+        LSUnregisterURL(generatorUrl);
+    }
+    CFRelease(generatorUrl);
+
     const std::filesystem::path path = statePath();
     if (path.empty()) {
         error = "Could not locate the openSusie preferences directory.";
@@ -110,7 +162,7 @@ bool setEnabled(bool enabled, const std::vector<std::string>& extensions, std::s
             CFStringRef contentType = UTTypeCreatePreferredIdentifierForTag(
                 kUTTagClassFilenameExtension,
                 extensionTag,
-                nullptr
+                CFSTR("public.data")
             );
             CFRelease(extensionTag);
             if (!contentType) continue;
@@ -139,7 +191,7 @@ bool setEnabled(bool enabled, const std::vector<std::string>& extensions, std::s
             CFStringRef contentType = UTTypeCreatePreferredIdentifierForTag(
                 kUTTagClassFilenameExtension,
                 extensionTag,
-                nullptr
+                CFSTR("public.data")
             );
             CFRelease(extensionTag);
             if (!contentType) continue;
@@ -171,7 +223,7 @@ bool setEnabled(bool enabled, const std::vector<std::string>& extensions, std::s
             CFStringRef contentType = UTTypeCreatePreferredIdentifierForTag(
                 kUTTagClassFilenameExtension,
                 extensionTag,
-                nullptr
+                CFSTR("public.data")
             );
             CFRelease(extensionTag);
             if (!contentType) continue;
