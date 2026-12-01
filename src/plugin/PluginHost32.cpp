@@ -89,6 +89,7 @@ int run() {
         if (request.operation == static_cast<std::uint32_t>(PluginHostOperation::Info)) {
             response.status = 0;
             response.pluginType = plugin.archivePlugin ? 2 : 1;
+            if (!plugin.archivePlugin && plugin.canEncode) response.pluginType = 3;
             if (!appendString(response, response.nameBytes, payload, plugin.name)
             ||  !appendString(response, response.extensionsBytes, payload, plugin.extensions)
             ||  !appendString(response, response.descriptionBytes, payload, plugin.description)
@@ -184,6 +185,26 @@ int run() {
                     image.pixels.size()
                 );
             }
+        } else if (request.operation == static_cast<std::uint32_t>(PluginHostOperation::EncodeImage)) {
+            const std::size_t separator = extra.find(':');
+            DecodedImage image;
+            if (separator == std::string::npos) {
+                response.status = 1;
+                reason = "Invalid encode dimensions";
+            } else {
+                image.width = std::stoi(extra.substr(0, separator));
+                image.height = std::stoi(extra.substr(separator + 1));
+                image.pixels = inputData;
+                if (!manager.encodeImage(&plugin, imagePath, image)) {
+                    response.status = 1;
+                    reason = "The 32-bit plugin could not encode the image";
+                } else {
+                    response.status = 0;
+                }
+            }
+            if (response.status != 0
+            &&  !appendString(response, response.reasonBytes, payload, reason)
+            ) return 2;
         } else {
             response.status = 1;
             reason = "Unknown compatibility-host operation";

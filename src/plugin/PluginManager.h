@@ -33,6 +33,7 @@ struct LoadedPlugin {
     std::string extensions;
     bool hostedBy32BitProcess = false;
     bool archivePlugin = false;
+    bool canEncode = false;
 
     SusieGetPluginInfoFunc getPluginInfo = nullptr;
     SusieGetPluginInfoWFunc getPluginInfoW = nullptr;
@@ -46,6 +47,8 @@ struct LoadedPlugin {
     SusieGetArchiveInfoWFunc getArchiveInfoW = nullptr;
     SusieGetFileFunc getFile = nullptr;
     SusieGetFileWFunc getFileW = nullptr;
+    SusieCreatePictureFunc createPicture = nullptr;
+    SusieCreatePictureWFunc createPictureW = nullptr;
     SusieGetAnimationApiVersionFunc getAnimationApiVersion = nullptr;
     SusieOpenAnimationFunc openAnimation = nullptr;
     SusieOpenAnimationWFunc openAnimationW = nullptr;
@@ -184,6 +187,100 @@ public:
         }
 
         return result;
+    }
+
+    std::vector<LoadedPlugin*> getEncoderPlugins() {
+        std::vector<LoadedPlugin*> result;
+        for (auto& plugin : plugins) {
+            if (!plugin.archivePlugin && plugin.canEncode) {
+                result.push_back(&plugin);
+            }
+        }
+        return result;
+    }
+
+    bool encodeImage(
+        const LoadedPlugin* plugin,
+        const std::string& outputPath,
+        const DecodedImage& image
+    ) {
+        if (!plugin || !plugin->canEncode || image.width <= 0 || image.height <= 0) {
+            return false;
+        }
+
+#if defined(_WIN64)
+        if (plugin->hostedBy32BitProcess) {
+            PluginHostReply reply;
+            std::string error;
+            if (!runPluginHost(
+                    plugin->path,
+                    PluginHostOperation::EncodeImage,
+                    outputPath,
+                    reply,
+                    error,
+                    std::to_string(image.width) + ":" + std::to_string(image.height),
+                    image.pixels
+                )
+            ) {
+                std::cerr << "<Plugins> ERROR: " << error << "\n";
+                return false;
+            }
+            if (reply.header.status != 0) {
+                std::cerr << "<Plugins> ERROR: 32-bit plugin could not encode "
+                          << outputPath << "\n";
+                return false;
+            }
+            return true;
+        }
+#endif
+
+        std::wstring wideOutputPath;
+        std::string ansiOutputPath;
+        if (!preparePaths(outputPath, wideOutputPath, ansiOutputPath)) {
+            return false;
+        }
+
+        HANDLE bitmapInfo = nullptr;
+        HANDLE bitmapData = nullptr;
+        if (!SusieWriteRgbaDib(
+                image.pixels.data(),
+                image.width,
+                image.height,
+                &bitmapInfo,
+                &bitmapData
+            )
+        ) {
+            return false;
+        }
+
+        SusiePictureInfo pictureInfo{};
+        int result = SPI_OTHER_ERROR;
+        if (plugin->createPictureW) {
+            result = plugin->createPictureW(
+                wideOutputPath.c_str(),
+                0,
+                &bitmapInfo,
+                &bitmapData,
+                &pictureInfo,
+                nullptr,
+                0
+            );
+        } else if (plugin->createPicture) {
+            if (!ansiOutputPath.empty()) {
+                result = plugin->createPicture(
+                    ansiOutputPath.c_str(),
+                    0,
+                    &bitmapInfo,
+                    &bitmapData,
+                    &pictureInfo,
+                    nullptr,
+                    0
+                );
+            }
+        }
+
+        SusieReleasePicture(&bitmapInfo, &bitmapData);
+        return result == SPI_ALL_RIGHT;
     }
 
     bool getArchiveEntries(const LoadedPlugin* plugin, const std::string& archivePath, std::vector<SusieArchiveEntry>& entries) {
@@ -1506,6 +1603,15 @@ private:
             getSusieSymbol(handle, "GetFileW", 24)
         );
 
+        plugin.createPicture = reinterpret_cast<SusieCreatePictureFunc>(
+            getSusieSymbol(handle, "CreatePicture", 28)
+        );
+
+        plugin.createPictureW = reinterpret_cast<SusieCreatePictureWFunc>(
+            getSusieSymbol(handle, "CreatePictureW", 28)
+        );
+        plugin.canEncode = plugin.createPicture || plugin.createPictureW;
+
         plugin.getAnimationApiVersion = reinterpret_cast<SusieGetAnimationApiVersionFunc>(
             getSusieSymbol(handle, "OpenSusieGetAnimationApiVersion", 0)
         );
@@ -1677,12 +1783,16 @@ private:
         plugin.path = pathToUtf8(path);
         plugin.hostedBy32BitProcess = true;
 
-        if (reply.header.pluginType != 1 && reply.header.pluginType != 2) {
+        if (reply.header.pluginType != 1
+        &&  reply.header.pluginType != 2
+        &&  reply.header.pluginType != 3
+        ) {
             reason += "; 32-bit host returned an unsupported plugin type";
             return false;
         }
 
         plugin.archivePlugin = reply.header.pluginType == 2;
+        plugin.canEncode = reply.header.pluginType == 3;
         std::size_t offset = 0;
         auto readString = [&](std::uint32_t size, std::string& value) {
             value.assign(reply.payload.data() + offset, size);

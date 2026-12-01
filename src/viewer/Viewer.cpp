@@ -37,6 +37,34 @@ std::string normalizeExtension(std::string extension) {
     return extension;
 }
 
+std::vector<std::string> dialogExtensions(const std::string& pluginExtensions) {
+    std::vector<std::string> extensions;
+    std::stringstream stream(pluginExtensions);
+    std::string extension;
+    while (std::getline(stream, extension, ';')) {
+        while (!extension.empty()
+        &&  std::isspace(static_cast<unsigned char>(extension.front()))
+        ) {
+            extension.erase(extension.begin());
+        }
+        if (!extension.empty() && extension.front() == '*') {
+            extension.erase(extension.begin());
+        }
+        extension = normalizeExtension(std::move(extension));
+        if (extension.empty()) continue;
+
+        const bool valid = std::all_of(
+            extension.begin(),
+            extension.end(),
+            [](unsigned char ch) {
+                return std::isalnum(ch) || ch == '-' || ch == '_' || ch == '.';
+            }
+        );
+        if (valid) extensions.push_back(std::move(extension));
+    }
+    return extensions;
+}
+
 std::string pluginIdentifier(const LoadedPlugin& plugin) {
     return std::filesystem::path(plugin.path).filename().string();
 }
@@ -326,30 +354,124 @@ void Viewer::saveImageAs() {
 	if (currentImage.pixels.empty()) return;
 
     std::filesystem::path outputPath(currentImagePath);
-    outputPath.replace_extension(".png");
+    outputPath.replace_extension();
+
+    saveDialogFilterNames = {
+        "PNG image",
+        "JPEG image",
+        "Bitmap image"
+    };
+    saveDialogFilterPatterns = {
+        "png",
+        "jpg;jpeg",
+        "bmp"
+    };
+    saveDialogDefaultExtensions = { "png", "jpg", "bmp" };
+
+    for (LoadedPlugin* plugin : pm.getEncoderPlugins()) {
+        if (plugin->name.empty() || plugin->extensions.empty()) continue;
+        const std::vector<std::string> extensions = dialogExtensions(plugin->extensions);
+        if (extensions.empty()) continue;
+
+        std::string pattern;
+        for (const std::string& extension : extensions) {
+            if (!pattern.empty()) pattern.push_back(';');
+            pattern += extension;
+        }
+        saveDialogFilterNames.push_back(plugin->name);
+        saveDialogFilterPatterns.push_back(std::move(pattern));
+        saveDialogDefaultExtensions.push_back(extensions.front());
+    }
+
+    saveDialogFilters.clear();
+    saveDialogFilters.reserve(saveDialogFilterNames.size());
+    for (std::size_t i = 0; i < saveDialogFilterNames.size(); ++i) {
+        saveDialogFilters.push_back({
+            saveDialogFilterNames[i].c_str(),
+            saveDialogFilterPatterns[i].c_str()
+        });
+    }
 
 	SDL_ShowSaveFileDialog(
-		[](void* userdata, const char* const* filelist, int) {
+		[](void* userdata, const char* const* filelist, int selectedFilter) {
 			auto* viewer = static_cast<Viewer*>(userdata);
 
-			if (!filelist || !filelist[0]) return;
+			if (!filelist || !filelist[0]) {
+                if (selectedFilter < 0) {
+                    SDL_ShowSimpleMessageBox(
+                        SDL_MESSAGEBOX_ERROR,
+                        "Save failed",
+                        SDL_GetError(),
+                        viewer->app->ui().viewerWindow()
+                    );
+                }
+                return;
+            }
 
 			std::filesystem::path path(filelist[0]);
 
 			if (path.extension().empty()) {
-				path.replace_extension(".png");
+                if (selectedFilter < 0
+                ||  static_cast<std::size_t>(selectedFilter)
+                    >= viewer->saveDialogDefaultExtensions.size()
+                ) {
+                    selectedFilter = 0;
+                }
+                path += "." + viewer->saveDialogDefaultExtensions[
+                    static_cast<std::size_t>(selectedFilter)
+                ];
 			}
 
 			const DecodedImage& image = viewer->currentImage;
+            const std::string extension = normalizeExtension(
+                path.extension().string()
+            );
 
-			const int result = stbi_write_png(
-				path.string().c_str(),
-				image.width,
-				image.height,
-				4,
-				image.pixels.data(),
-				image.width * 4
-			);
+            int result = 0;
+            if (extension == "png") {
+                result = stbi_write_png(
+                    path.string().c_str(),
+                    image.width, image.height, 4,
+                    image.pixels.data(), image.width * 4
+                );
+            } else if (extension == "jpg" || extension == "jpeg") {
+                result = stbi_write_jpg(
+                    path.string().c_str(),
+                    image.width, image.height, 4,
+                    image.pixels.data(), 90
+                );
+            } else if (extension == "bmp") {
+                result = stbi_write_bmp(
+                    path.string().c_str(),
+                    image.width, image.height, 4,
+                    image.pixels.data()
+                );
+            } else {
+                for (LoadedPlugin* plugin : viewer->pm.getEncoderPlugins()) {
+                    if (extension.empty()) continue;
+                    std::stringstream extensions(plugin->extensions);
+                    std::string candidate;
+                    bool supports = false;
+                    while (std::getline(extensions, candidate, ';')) {
+                        if (!candidate.empty() && candidate.front() == '*') {
+                            candidate.erase(0, 1);
+                        }
+                        if (!candidate.empty() && candidate.front() == '.') {
+                            candidate.erase(0, 1);
+                        }
+                        std::transform(candidate.begin(), candidate.end(), candidate.begin(),
+                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                        if (candidate == extension) {
+                            supports = true;
+                            break;
+                        }
+                    }
+                    if (supports && viewer->pm.encodeImage(plugin, path.string(), image)) {
+                        result = 1;
+                        break;
+                    }
+                }
+            }
 
 			if (!result) {
 				SDL_ShowSimpleMessageBox(
@@ -362,8 +484,8 @@ void Viewer::saveImageAs() {
 		},
 		this,
 		app->ui().viewerWindow(),
-		nullptr,
-		0,
+		saveDialogFilters.data(),
+		static_cast<int>(saveDialogFilters.size()),
 		outputPath.string().c_str()
 	);
 }

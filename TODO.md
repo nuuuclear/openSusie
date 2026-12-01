@@ -4,8 +4,6 @@
     There would only be one toolbar, and it controls the viewer window is focused/clicked on.
 - Animation controls (also to be used as slideshow/document controls such as PDF)
 - Clipboard support
-- Image Exporting options (and the replacement of the 'Save Image As PNG' button)
-    This would be implemented as a 'Save Image As' button and the save file dialoge handles the rest via the file type selector
 - Cropping controls for export
 - Export support implementation most plugins
 - Proper settings menu

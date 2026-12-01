@@ -20,7 +20,7 @@
       "type": "separator"
     },
     {
-      "label": "Save Image as PNG",
+      "label": "Save Image As",
       "action": "save_as"
     },
     {

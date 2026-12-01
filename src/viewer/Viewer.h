@@ -106,6 +106,10 @@ private:
 
     std::string dialogImageExtensions;
     SDL_DialogFileFilter dialogFilters[2]{};
+    std::vector<SDL_DialogFileFilter> saveDialogFilters;
+    std::vector<std::string> saveDialogFilterNames;
+    std::vector<std::string> saveDialogFilterPatterns;
+    std::vector<std::string> saveDialogDefaultExtensions;
 
     SDL_FRect destRect{};
 

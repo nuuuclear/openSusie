@@ -10,7 +10,8 @@ enum class PluginHostOperation : std::uint32_t {
     DecodeImage = 3,
     ListArchive = 4,
     ExtractArchiveEntry = 5,
-    DecodeImageMemory = 6
+    DecodeImageMemory = 6,
+    EncodeImage = 7
 };
 
 #pragma pack(push, 1)
