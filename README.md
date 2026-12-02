@@ -22,6 +22,7 @@ Bundled plugins:
 - RPG Maker XYZ
 - MSX Screen formats
 - Truevision TGA
+- cgf
 
 ## Building
 

@@ -166,6 +166,7 @@ add_dependencies(openSusie
     openSusie_stb
     openSusie_qoi
     openSusie_pnm
+    openSusie_cgf
     openSusie_maki
     openSusie_pic
     openSusie_xyz
@@ -348,6 +349,7 @@ set(openSusie_plugin_targets
     openSusie_pic
     openSusie_xyz
     openSusie_msx
+    openSusie_cgf
 )
 
 foreach(plugin IN LISTS openSusie_plugin_targets)

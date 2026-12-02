@@ -1,0 +1,10 @@
+EXPORTS
+    GetPluginInfo=_GetPluginInfo@12
+    IsSupported=_IsSupported@8
+    GetPictureInfo=_GetPictureInfo@16
+    GetPicture=_GetPicture@28
+    CreatePicture=_CreatePicture@28
+    OpenSusieGetAnimationApiVersion=_OpenSusieGetAnimationApiVersion@0
+    OpenSusieOpenAnimation=_OpenSusieOpenAnimation@20
+    OpenSusieGetAnimationFrame=_OpenSusieGetAnimationFrame@20
+    OpenSusieCloseAnimation=_OpenSusieCloseAnimation@4

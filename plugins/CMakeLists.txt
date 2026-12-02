@@ -8,6 +8,7 @@ set(openSusie_plugins
     xyz
     msx
     tga
+    cgf
 )
 
 foreach(plugin IN LISTS openSusie_plugins)
