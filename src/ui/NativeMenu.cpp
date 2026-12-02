@@ -406,7 +406,7 @@ void NativeMenu::activate(int id) {
         const size_t index = static_cast<size_t>(std::stoul(action.substr(7)));
 
         if (index < recentFiles.size()) {
-            viewer->present(recentFiles[index]);
+            app->requestOpenImage(recentFiles[index]);
         }
 
         return;
@@ -414,6 +414,9 @@ void NativeMenu::activate(int id) {
 
     if (action == "open") {
         viewer->openFileDialog();
+
+    } else if (action == "new_window") {
+        app->requestNewViewer();
 
     } else if (action == "close") {
         viewer->closeImage();

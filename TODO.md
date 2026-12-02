@@ -1,7 +1,4 @@
 ### Things that need implementation:
-- Multiple viewer windows
-    And support to combine the windows together with a page/tab system.
-    There would only be one toolbar, and it controls the viewer window is focused/clicked on.
 - Animation controls (also to be used as slideshow/document controls such as PDF)
 - Clipboard support
 - Cropping controls for export

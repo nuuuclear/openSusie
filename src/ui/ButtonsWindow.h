@@ -6,20 +6,16 @@
 #include "ButtonPanel.h"
 #include "WindowTitlebar.h"
 
-class Viewer;
-class NativeMenu;
 class Button;
 
 class ButtonsWindow : public Subroutine {
 public:
-    ButtonsWindow(App* app, Viewer* viewer, NativeMenu* menu);
+    explicit ButtonsWindow(App* app);
     ~ButtonsWindow() override;
 
     void event(const SDL_Event& event) override;
     void draw() override;
 private:
-    Viewer* viewer;
-    NativeMenu* menu;
     SDL_Texture* buttonTexture = nullptr;
 
     ButtonPanel buttons;

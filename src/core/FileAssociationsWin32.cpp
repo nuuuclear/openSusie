@@ -124,6 +124,7 @@ bool applyExtension(
     const std::wstring progIdKey = std::wstring(ClassesKey) + progId;
     const std::wstring quotedExecutable = L"\"" + executable + L"\"";
     const std::wstring command = quotedExecutable + L" \"%1\"";
+    const std::wstring openVerbKey = progIdKey + L"\\shell\\open";
     const std::wstring contextMenuKey
         = std::wstring(ClassesKey) + L"SystemFileAssociations\\" + fileExtension
         + L"\\shell\\openSusie";
@@ -133,11 +134,13 @@ bool applyExtension(
     if (enabled) {
         bool succeeded = setStringValue(HKEY_CURRENT_USER, progIdKey, nullptr, L"openSusie image")
             && setStringValue(HKEY_CURRENT_USER, progIdKey + L"\\DefaultIcon", nullptr, quotedExecutable + L",0")
-            && setStringValue(HKEY_CURRENT_USER, progIdKey + L"\\shell\\open\\command", nullptr, command)
+            && setStringValue(HKEY_CURRENT_USER, openVerbKey, L"MultiSelectModel", L"Document")
+            && setStringValue(HKEY_CURRENT_USER, openVerbKey + L"\\command", nullptr, command)
             && ensureKey(HKEY_CURRENT_USER, extensionKey + L"\\OpenWithProgids")
             && setStringValue(HKEY_CURRENT_USER, extensionKey + L"\\OpenWithProgids", progId.c_str(), L"")
             && setStringValue(HKEY_CURRENT_USER, contextMenuKey, nullptr, L"Open with openSusie")
             && setStringValue(HKEY_CURRENT_USER, contextMenuKey, L"Icon", quotedExecutable)
+            && setStringValue(HKEY_CURRENT_USER, contextMenuKey, L"MultiSelectModel", L"Document")
             && setStringValue(HKEY_CURRENT_USER, contextMenuKey + L"\\command", nullptr, command)
             && ensureKey(HKEY_CURRENT_USER, progIdKey + L"\\SupportedTypes")
             && setStringValue(HKEY_CURRENT_USER, progIdKey + L"\\SupportedTypes", fileExtension.c_str(), L"")

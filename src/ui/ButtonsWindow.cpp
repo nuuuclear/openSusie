@@ -65,10 +65,8 @@ constexpr ButtonDefinition ButtonDefinitions[] = {
 } // namespace
 
 
-ButtonsWindow::ButtonsWindow(App* app, Viewer* imageViewer, NativeMenu* nativeMenu)
+ButtonsWindow::ButtonsWindow(App* app)
 :     Subroutine(app),
-    viewer(imageViewer),
-    menu(nativeMenu),
     buttons(ButtonPanelConfig{
         .layout = ButtonLayout::Vertical,
         .x = 0,
@@ -178,6 +176,13 @@ ButtonsWindow::~ButtonsWindow() {
 void ButtonsWindow::event(const SDL_Event& event) {
     const SDL_WindowID buttonsWindowID = SDL_GetWindowID(app->ui().toolbarWindow());
 
+    if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED
+    &&  event.window.windowID == buttonsWindowID
+    ) {
+        app->quit();
+        return;
+    }
+
     int titlebarX = 0;
     int titlebarY = 0;
 
@@ -189,7 +194,11 @@ void ButtonsWindow::event(const SDL_Event& event) {
             return;
 
         case WindowTitlebar::Action::ShowMenu:
-            menu->show(app->ui().toolbarWindow(), mouseX, mouseY);
+            if (Viewer* viewer = app->activeViewer()) {
+                if (NativeMenu* menu = viewer->getNativeMenu()) {
+                    menu->show(app->ui().toolbarWindow(), mouseX, mouseY);
+                }
+            }
             return;
 
         case WindowTitlebar::Action::Minimize:
@@ -235,7 +244,7 @@ void ButtonsWindow::event(const SDL_Event& event) {
         if (event.drop.data != NULL) {
             std::string dropped_file(event.drop.data);
 
-            viewer->present(dropped_file);
+            app->requestOpenImage(dropped_file);
         }
     }
 }
@@ -254,6 +263,9 @@ void ButtonsWindow::draw() {
 }
 
 void ButtonsWindow::activateButton(const Button& button) {
+    Viewer* viewer = app->activeViewer();
+    if (!viewer) return;
+
     switch (button.getAction()) {
         case 0:
             viewer->openFileDialog();
@@ -280,11 +292,13 @@ void ButtonsWindow::activateButton(const Button& button) {
             viewer->showInformation();
             break;
         case 8:
-            menu->show(
-                app->ui().toolbarWindow(),
-                32,
-                button.getY() + button.getHeight()
-            );
+            if (NativeMenu* menu = viewer->getNativeMenu()) {
+                menu->show(
+                    app->ui().toolbarWindow(),
+                    32,
+                    button.getY() + button.getHeight()
+                );
+            }
             break;
     }
 }

@@ -19,8 +19,6 @@
 #include "ui/WindowTitlebar.h"
 
 namespace {
-constexpr Sint32 OpenFileEventCode = 0x494D4147;
-
 std::string normalizeExtension(std::string extension) {
     if (!extension.empty() && extension.front() == '.')
         extension.erase(0, 1);
@@ -70,13 +68,16 @@ std::string pluginIdentifier(const LoadedPlugin& plugin) {
 }
 } // namespace
 
-Viewer::Viewer(App* app) : Subroutine(app) {
+Viewer::Viewer(App* app, SDL_Window* window, SDL_Renderer* renderer)
+:   Subroutine(app),
+    viewerWindow(window),
+    viewerRenderer(renderer) {
     loadSettings();
 
     const auto resourcePath = app->getFileSystem().resolve(Paths::Resources, "");
 
     titlebar.initialize(
-        app->ui().viewerRenderer(),
+        viewerRenderer,
         WindowTitlebar::Config{
             .height = ViewerTitleBarHeight,
             .buttonCount = 3,
@@ -92,6 +93,8 @@ Viewer::~Viewer() {
         SDL_DestroyTexture(texture);
         texture = nullptr;
     }
+    titlebar.shutdown();
+    app->ui().unregisterWindow(viewerWindow);
 }
 
 void Viewer::present(const std::string& imagePath) {
@@ -253,7 +256,7 @@ void Viewer::present(const std::string& imagePath) {
         }
     }
 
-    if (!app->ui().viewerRenderer()) {
+    if (!viewerRenderer) {
         std::cerr << "No renderer available.\n";
         return;
     }
@@ -278,7 +281,7 @@ void Viewer::present(const std::string& imagePath) {
         animationPlaying = true;
 
         currentImageMetadata.clear();
-        app->ui().resizeViewer(
+        app->ui().resizeViewer(viewerWindow,
             firstFrame.width, firstFrame.height + ViewerTitleBarHeight
         );
 
@@ -305,7 +308,7 @@ void Viewer::present(const std::string& imagePath) {
         currentImage = std::move(archiveImage);
         currentImageMetadata = currentImage.metadata;
 
-        app->ui().resizeViewer(
+        app->ui().resizeViewer(viewerWindow,
             currentImage.width,
             currentImage.height + ViewerTitleBarHeight
         );
@@ -322,7 +325,7 @@ void Viewer::present(const std::string& imagePath) {
     rebuildRect();
     int windowWidth = 0;
     int windowHeight = 0;
-    SDL_GetWindowSize(app->ui().viewerWindow(), &windowWidth, &windowHeight);
+    SDL_GetWindowSize(viewerWindow, &windowWidth, &windowHeight);
     imageX  = (static_cast<float>(windowWidth) - destRect.w) * 0.5f;
     imageY  = ViewerTitleBarHeight
             + (static_cast<float>(std::max(0, windowHeight - ViewerTitleBarHeight))
@@ -330,7 +333,7 @@ void Viewer::present(const std::string& imagePath) {
     destRect.x = imageX;
     destRect.y = imageY;
 
-    app->ui().setViewerVisible(true);
+    app->ui().setViewerVisible(viewerWindow, true);
 }
 
 void Viewer::closeImage() {
@@ -343,7 +346,7 @@ void Viewer::closeImage() {
     currentImage = {};
     currentImagePath.clear();
     currentImageMetadata.clear();
-    app->ui().setViewerVisible(false);
+    app->ui().setViewerVisible(viewerWindow, false);
 }
 
 bool Viewer::hasImage() const {
@@ -402,7 +405,7 @@ void Viewer::saveImageAs() {
                         SDL_MESSAGEBOX_ERROR,
                         "Save failed",
                         SDL_GetError(),
-                        viewer->app->ui().viewerWindow()
+                        viewer->window()
                     );
                 }
                 return;
@@ -478,12 +481,12 @@ void Viewer::saveImageAs() {
                     SDL_MESSAGEBOX_ERROR,
                     "Save failed",
                     "Could not save the image",
-                    viewer->app->ui().viewerWindow()
+                    viewer->window()
                 );
             }
         },
         this,
-        app->ui().viewerWindow(),
+        viewerWindow,
         saveDialogFilters.data(),
         static_cast<int>(saveDialogFilters.size()),
         outputPath.string().c_str()
@@ -565,7 +568,7 @@ void Viewer::openFileDialog() {
     SDL_ShowOpenFileDialog(
         Viewer::openFileCallback,
         this,
-        app->ui().viewerWindow(),
+        viewerWindow,
         dialogFilters,
         2,
         nullptr,
@@ -845,8 +848,8 @@ void SDLCALL Viewer::openFileCallback(void* userdata, const char* const* filelis
 
     SDL_Event event{};
     event.type = SDL_EVENT_USER;
-    event.user.windowID = SDL_GetWindowID(viewer->app->ui().viewerWindow());
-    event.user.code = OpenFileEventCode;
+    event.user.windowID = SDL_GetWindowID(viewer->window());
+    event.user.code = AppOpenImageEventCode;
     event.user.data1 = new std::string(filelist[0]);
     if (!SDL_PushEvent(&event)) {
         delete static_cast<std::string*>(event.user.data1);
@@ -875,7 +878,7 @@ bool Viewer::loadStaticImage(const std::string& imagePath, LoadedPlugin* plugin)
     currentImage = std::move(image);
     currentImageMetadata = currentImage.metadata;
 
-    app->ui().resizeViewer(currentImage.width, currentImage.height + ViewerTitleBarHeight);
+    app->ui().resizeViewer(viewerWindow, currentImage.width, currentImage.height + ViewerTitleBarHeight);
 
     return true;
 }
@@ -898,7 +901,7 @@ bool Viewer::createTextureFromImage(DecodedImage& image) {
         return false;
     }
 
-    SDL_Renderer* renderer = app->ui().viewerRenderer();
+    SDL_Renderer* renderer = viewerRenderer;
 
     if (!renderer) {
         return false;
@@ -960,13 +963,32 @@ bool Viewer::createTextureFromImage(DecodedImage& image) {
 }
 
 void Viewer::event(const SDL_Event& event) {
-    if (event.type == SDL_EVENT_USER && event.user.code == OpenFileEventCode) {
-        std::unique_ptr<std::string> path(static_cast<std::string*>(event.user.data1));
-        present(*path);
+    if (event.type == SDL_EVENT_USER && event.user.code == AppOpenImageEventCode) {
         return;
     }
 
-    titlebar.handleEvent(app->ui().viewerWindow(), event, app->ui());
+    if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED
+    &&  event.window.windowID == SDL_GetWindowID(viewerWindow)
+    ) {
+        app->setActiveViewer(this);
+        app->ui().setActiveViewerWindow(viewerWindow);
+    }
+
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN
+    &&  event.button.windowID == SDL_GetWindowID(viewerWindow)
+    ) {
+        app->setActiveViewer(this);
+        app->ui().setActiveViewerWindow(viewerWindow);
+    }
+
+    titlebar.handleEvent(viewerWindow, event, app->ui());
+
+    if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED
+    &&  event.window.windowID == SDL_GetWindowID(viewerWindow)
+    ) {
+        closeImage();
+        return;
+    }
 
     int titlebarX = 0;
     int titlebarY = 0;
@@ -982,11 +1004,11 @@ void Viewer::event(const SDL_Event& event) {
             return;
 
         case WindowTitlebar::Action::ToggleMaximize:
-            app->ui().toggleViewerMaximize();
+            app->ui().toggleViewerMaximize(viewerWindow);
             return;
 
         case WindowTitlebar::Action::ShowMenu:
-            nativeMenu->show(app->ui().viewerWindow(), mouseX, mouseY);
+            nativeMenu->show(viewerWindow, mouseX, mouseY);
             return;
 
         case WindowTitlebar::Action::None:
@@ -995,7 +1017,7 @@ void Viewer::event(const SDL_Event& event) {
 
     if ((event.type == SDL_EVENT_WINDOW_RESIZED
     ||  event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
-    &&  event.window.windowID != SDL_GetWindowID(app->ui().viewerWindow())
+    &&  event.window.windowID != SDL_GetWindowID(viewerWindow)
     ) return;
     
     if ((event.type == SDL_EVENT_MOUSE_MOTION
@@ -1005,7 +1027,7 @@ void Viewer::event(const SDL_Event& event) {
     ||  event.type == SDL_EVENT_DROP_BEGIN
     ||  event.type == SDL_EVENT_DROP_FILE
     ||  event.type == SDL_EVENT_DROP_COMPLETE
-    )   && event.motion.windowID != SDL_GetWindowID(app->ui().viewerWindow())
+    )   && event.motion.windowID != SDL_GetWindowID(viewerWindow)
     ) return;
 
     switch (event.type) {
@@ -1060,7 +1082,7 @@ void Viewer::event(const SDL_Event& event) {
             if (event.drop.data != NULL) {
                 std::string dropped_file(event.drop.data);
 
-                present(dropped_file);
+                app->requestOpenImage(dropped_file);
             }
             break;
 
@@ -1132,7 +1154,7 @@ Sint32 Viewer::millisecondsUntilUpdate() const {
 }
 
 void Viewer::draw() {
-    SDL_Renderer* renderer = app->ui().viewerRenderer();
+    SDL_Renderer* renderer = viewerRenderer;
     if (!renderer) return;
 
     std::string title;
@@ -1152,7 +1174,7 @@ void Viewer::draw() {
     if (texture) {
         int windowWidth = 0;
         int windowHeight = 0;
-        SDL_GetWindowSize(app->ui().viewerWindow(), &windowWidth, &windowHeight);
+        SDL_GetWindowSize(viewerWindow, &windowWidth, &windowHeight);
         const SDL_Rect imageArea{
             0,
             ViewerTitleBarHeight,
@@ -1217,8 +1239,8 @@ void Viewer::draw() {
     }
     
     titlebar.draw(
-        app->ui().viewerWindow(),
-        app->ui().viewerRenderer(),
+        viewerWindow,
+        viewerRenderer,
         title
     );
 }
@@ -1279,7 +1301,7 @@ void Viewer::rebuildRect() {
     int windowWidth = 0;
     int windowHeight = 0;
     SDL_GetWindowSize(
-        app->ui().viewerWindow(),
+        viewerWindow,
         &windowWidth,
         &windowHeight
     );
@@ -1330,7 +1352,7 @@ void Viewer::zoomBy(float factor) {
     float anchorX = mouseX;
     float anchorY = mouseY;
     if (!viewerSettings.zoomToCursor
-    ||  SDL_GetMouseFocus() != app->ui().viewerWindow()
+    ||  SDL_GetMouseFocus() != viewerWindow
     ) {
         anchorX = destRect.x + destRect.w * 0.5f;
         anchorY = destRect.y + destRect.h * 0.5f;

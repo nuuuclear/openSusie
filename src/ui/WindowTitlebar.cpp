@@ -301,11 +301,12 @@ void WindowTitlebar::handleEvent(SDL_Window* window, const SDL_Event& event, UI&
             pressDragged = true;
 
             const bool viewerIsMaximized
-            =   window == ui.viewerWindow()
+            =   ui.isViewerWindow(window)
             &&  (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0;
 
             if (viewerIsMaximized) {
                 ui.restoreViewerForTitlebarDrag(
+                    window,
                     globalX,
                     globalY,
                     event.motion.x,

@@ -99,6 +99,7 @@ bool UI::initialize(
     int toolbarWidth = toolbarData->width;
     viewerX = toolbarData->x + toolbarWidth;
     viewerY = toolbarData->y;
+    activeViewerWindow = viewerData->window;
 
     setWindowPositionIfChanged(viewerData->window, viewerX, viewerY);
     updateWindowData(*viewerData);
@@ -121,7 +122,7 @@ bool UI::createManagedWindow(
     int height,
     SDL_WindowFlags flags
 ) {
-    if (findWindow(role)) {
+    if (role != WindowRole::Viewer && findWindow(role)) {
         SDL_LogError(
             SDL_LOG_CATEGORY_APPLICATION,
             "Attempted to create a duplicate managed window"
@@ -207,7 +208,7 @@ bool UI::registerWindow(
         return false;
     }
 
-    if (findWindow(role) || findWindow(window)) {
+    if ((role != WindowRole::Viewer && findWindow(role)) || findWindow(window)) {
         SDL_LogError(
             SDL_LOG_CATEGORY_APPLICATION,
             "Window is already registered or its role is already in use"
@@ -288,6 +289,16 @@ const UI::WindowData* UI::findWindow(SDL_Window* window) const {
     return it != windowList.end() ? &*it : nullptr;
 }
 
+UI::WindowData* UI::activeViewerData() {
+    SDL_Window* window = activeViewerWindow ? activeViewerWindow : viewerWindow();
+    return findWindow(window);
+}
+
+const UI::WindowData* UI::activeViewerData() const {
+    SDL_Window* window = activeViewerWindow ? activeViewerWindow : viewerWindow();
+    return findWindow(window);
+}
+
 UI::WindowData* UI::findWindow(WindowRole role) {
     auto it = std::find_if(
         windowList.begin(),
@@ -346,6 +357,49 @@ SDL_Renderer* UI::playerRenderer() const {
     return renderer(WindowRole::Player);
 }
 
+SDL_Window* UI::createViewerWindow(
+    const std::string& title,
+    int width,
+    int height
+) {
+    if (width <= 0 || height <= 0) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Viewer window dimensions must be positive");
+        return nullptr;
+    }
+
+    if (!createManagedWindow(
+            WindowRole::Viewer,
+            title,
+            width,
+            height,
+            SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN | SDL_WINDOW_BORDERLESS
+        )) {
+        return nullptr;
+    }
+
+    WindowData& data = windowList.back();
+    SDL_SetRenderVSync(data.renderer, 1);
+    if (!SDL_SetWindowHitTest(data.window, UI::viewerHitTest, this)) {
+        SDL_LogWarn(
+            SDL_LOG_CATEGORY_APPLICATION,
+            "Could not enable viewer window resize hit testing: %s",
+            SDL_GetError()
+        );
+    }
+
+    int x = 0;
+    int y = 0;
+    SDL_GetWindowPosition(activeViewerWindow ? activeViewerWindow : viewerWindow(), &x, &y);
+    setWindowPositionIfChanged(data.window, x + 24, y + 24);
+    updateWindowData(data);
+    return data.window;
+}
+
+bool UI::isViewerWindow(SDL_Window* window) const {
+    const WindowData* data = findWindow(window);
+    return data && data->role == WindowRole::Viewer;
+}
+
 void UI::updateWindowData(WindowData& data) {
     if (!data.window) {
         return;
@@ -360,8 +414,10 @@ void UI::updateWindowData(WindowData& data) {
 
     switch (data.role) {
         case WindowRole::Viewer:
-            viewerX = data.x;
-            viewerY = data.y;
+            if (data.window == viewerWindow()) {
+                viewerX = data.x;
+                viewerY = data.y;
+            }
             break;
 
         case WindowRole::Toolbar:
@@ -393,16 +449,21 @@ void UI::refreshWindowData(SDL_Window* window) {
 }
 
 void UI::handleEvent(const SDL_Event& event) {
-    const WindowData* viewerData = findWindow(WindowRole::Viewer);
     const WindowData* toolbarData = findWindow(WindowRole::Toolbar);
-
-    const SDL_WindowID viewerID = viewerData && viewerData->window
-        ? SDL_GetWindowID(viewerData->window)
-        : 0;
 
     const SDL_WindowID toolbarID = toolbarData && toolbarData->window
         ? SDL_GetWindowID(toolbarData->window)
         : 0;
+    SDL_Window* eventWindow = nullptr;
+    if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) {
+        for (const WindowData& data : windowList) {
+            if (data.window && SDL_GetWindowID(data.window) == event.window.windowID) {
+                eventWindow = data.window;
+                break;
+            }
+        }
+    }
+    const bool isViewerEvent = isViewerWindow(eventWindow);
 
     switch (event.type) {
         case SDL_EVENT_WINDOW_MOVED:
@@ -410,20 +471,26 @@ void UI::handleEvent(const SDL_Event& event) {
             break;
 
         case SDL_EVENT_WINDOW_MAXIMIZED:
-            if (event.window.windowID == viewerID) {
+            if (isViewerEvent) {
+                setActiveViewerWindow(eventWindow);
                 handleViewerMaximized();
             }
             break;
 
         case SDL_EVENT_WINDOW_MINIMIZED:
-            if (event.window.windowID == viewerID && toolbarData && toolbarData->window) {
+            if (isViewerEvent
+            &&  eventWindow == activeViewerWindow
+            &&  toolbarData
+            &&  toolbarData->window
+            ) {
                 setToolbarAlwaysOnTop(false);
                 SDL_HideWindow(toolbarData->window);
             }
             break;
 
         case SDL_EVENT_WINDOW_RESTORED:
-            if (event.window.windowID == viewerID) {
+            if (isViewerEvent) {
+                setActiveViewerWindow(eventWindow);
                 handleViewerRestored();
             } else if (event.window.windowID == toolbarID) {
                 updateSnappedWindowPosition();
@@ -431,7 +498,8 @@ void UI::handleEvent(const SDL_Event& event) {
             break;
 
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
-            if (event.window.windowID == viewerID) {
+            if (isViewerEvent) {
+                setActiveViewerWindow(eventWindow);
                 ensureToolbarVisible();
                 setToolbarAlwaysOnTop(true);
             } else if (event.window.windowID == toolbarID) {
@@ -441,16 +509,20 @@ void UI::handleEvent(const SDL_Event& event) {
             break;
 
         case SDL_EVENT_WINDOW_FOCUS_LOST:
-            if (event.window.windowID == viewerID) {
+            if (isViewerEvent && SDL_GetKeyboardFocus() != activeViewerWindow) {
                 setToolbarAlwaysOnTop(false);
             }
             break;
 
         case SDL_EVENT_WINDOW_RESIZED:
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-            if (event.window.windowID == viewerID) {
-                updateWindowData(*findWindow(WindowRole::Viewer));
-                updateSnappedWindowPosition();
+            if (isViewerEvent) {
+                updateWindowData(*findWindow(eventWindow));
+            }
+            if (isViewerEvent) {
+                if (eventWindow == activeViewerWindow) {
+                    setActiveViewerWindow(eventWindow);
+                }
             } else {
                 for (WindowData& data : windowList) {
                     if (data.window && SDL_GetWindowID(data.window) == event.window.windowID) {
@@ -491,7 +563,10 @@ void UI::present() {
 }
 
 void UI::setViewerVisible(bool visible) {
-    SDL_Window* viewer = viewerWindow();
+    setViewerVisible(viewerWindow(), visible);
+}
+
+void UI::setViewerVisible(SDL_Window* viewer, bool visible) {
     SDL_Window* toolbar = toolbarWindow();
 
     if (!viewer) {
@@ -530,7 +605,10 @@ bool UI::raiseWindow(SDL_Window* window) {
 }
 
 void UI::toggleViewerMaximize() {
-    SDL_Window* viewer = viewerWindow();
+    toggleViewerMaximize(viewerWindow());
+}
+
+void UI::toggleViewerMaximize(SDL_Window* viewer) {
     if (!viewer) {
         return;
     }
@@ -543,7 +621,10 @@ void UI::toggleViewerMaximize() {
 }
 
 void UI::resizeViewer(int width, int height) {
-    SDL_Window* viewer = viewerWindow();
+    resizeViewer(viewerWindow(), width, height);
+}
+
+void UI::resizeViewer(SDL_Window* viewer, int width, int height) {
     if (!viewer || width <= 0 || height <= 0) {
         return;
     }
@@ -576,14 +657,53 @@ void UI::resizeViewer(int width, int height) {
     );
 
     SDL_SyncWindow(viewer);
-    updateWindowData(*findWindow(WindowRole::Viewer));
-    updateSnappedWindowPosition();
+    WindowData* data = findWindow(viewer);
+    if (data) {
+        updateWindowData(*data);
+    }
+    if (viewer == activeViewerWindow) {
+        setActiveViewerWindow(viewer);
+    }
+}
+
+void UI::setActiveViewerWindow(SDL_Window* window) {
+    if (!isViewerWindow(window)) {
+        return;
+    }
+
+    activeViewerWindow = window;
+    if (toolbarDockedToScreen) {
+        if ((SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0) {
+            dockToolbarToNearestScreenSide();
+            return;
+        }
+        toolbarDockedToScreen = false;
+    }
+
+    if (!windowsSnapped) {
+        return;
+    }
+
+    WindowData* viewerData = findWindow(window);
+    WindowData* toolbarData = findWindow(WindowRole::Toolbar);
+    if (!viewerData || !toolbarData) {
+        return;
+    }
+
+    updateWindowData(*viewerData);
+    updateWindowData(*toolbarData);
+    toolbarX = toolbarOnRight
+        ? viewerData->x + viewerData->width
+        : viewerData->x - toolbarData->width;
+    toolbarY = viewerData->y;
+    setWindowPositionIfChanged(toolbarData->window, toolbarX, toolbarY);
+    updateWindowData(*toolbarData);
 }
 
 void UI::setToolbarOnRight(bool onRight) {
     toolbarOnRight = onRight;
 
-    SDL_Window* viewer = viewerWindow();
+    SDL_Window* viewer = activeViewerWindow ? activeViewerWindow : viewerWindow();
     SDL_Window* toolbar = toolbarWindow();
 
     if (!windowPositionsInitialized || !viewer || !toolbar) {
@@ -679,10 +799,9 @@ void UI::moveWindowFromTitlebar(SDL_Window* window, int targetX, int targetY) {
         return;
     }
 
-    WindowData* viewerData = findWindow(WindowRole::Viewer);
     WindowData* toolbarData = findWindow(WindowRole::Toolbar);
-
-    if (!viewerData || !toolbarData) {
+    WindowData* activeData = activeViewerData();
+    if (!toolbarData || !activeData) {
         setWindowPositionIfChanged(window, targetX, targetY);
         updateWindowData(*movingData);
         return;
@@ -697,92 +816,68 @@ void UI::moveWindowFromTitlebar(SDL_Window* window, int targetX, int targetY) {
         return;
     }
 
+    if (movingToolbar) {
+        updateWindowData(*activeData);
+        updateWindowData(*toolbarData);
+    }
+
     if (movingToolbar && windowsSnapped) {
         windowsSnapped = false;
         toolbarDockedToScreen = false;
     }
 
-    if (movingViewer && windowsSnapped) {
-        snapSnappedWindowsToScreen(targetX, targetY);
+    if (movingViewer) {
+        const bool moveToolbarWithViewer
+            = window == activeViewerWindow && windowsSnapped && !toolbarDockedToScreen;
+        if (moveToolbarWithViewer) {
+            snapSnappedWindowsToScreen(targetX, targetY);
+        }
 
-        setWindowPositionIfChanged(viewerData->window, targetX, targetY);
+        const bool snappedToViewer = snapViewerToNearestViewer(window, targetX, targetY);
+        if (!snappedToViewer && !moveToolbarWithViewer) {
+            snapWindowToScreen(window, targetX, targetY);
+        }
 
-        viewerData->x = viewerX = targetX;
-        viewerData->y = viewerY = targetY;
+        setWindowPositionIfChanged(window, targetX, targetY);
+        movingData->x = targetX;
+        movingData->y = targetY;
+        SDL_GetWindowSize(window, &movingData->width, &movingData->height);
 
-        syncSnappedWindowPosition(targetX, targetY);
+        if (moveToolbarWithViewer) {
+            syncSnappedWindowPosition(targetX, targetY);
+        } else if (window == activeViewerWindow && !toolbarDockedToScreen) {
+            snapToolbarToViewer(window);
+        }
         return;
     }
 
     snapWindowToScreen(window, targetX, targetY);
     setWindowPositionIfChanged(window, targetX, targetY);
-
-    WindowData* otherData = movingViewer ? toolbarData : viewerData;
-
     movingData->x = targetX;
     movingData->y = targetY;
     SDL_GetWindowSize(movingData->window, &movingData->width, &movingData->height);
-    updateWindowData(*otherData);
-
-    if (movingViewer) {
-        viewerX = targetX;
-        viewerY = targetY;
-    } else {
-        toolbarX = targetX;
-        toolbarY = targetY;
-    }
-
-    const bool verticallyAligned =
-        std::abs(viewerData->y - toolbarData->y) <= windowSnapDistance;
-
-    if (!verticallyAligned) {
-        return;
-    }
-
-    if (std::abs(toolbarData->x - (viewerData->x + viewerData->width)) <= windowSnapDistance) {
-        windowsSnapped = true;
-        toolbarDockedToScreen = false;
-        toolbarOnRight = true;
-
-        toolbarX = viewerData->x + viewerData->width;
-        toolbarY = viewerData->y;
-
-        setWindowPositionIfChanged(toolbarData->window, toolbarX, toolbarY);
-        toolbarData->x = toolbarX;
-        toolbarData->y = toolbarY;
-        return;
-    }
-
-    if (std::abs(viewerData->x - (toolbarData->x + toolbarData->width)) <= windowSnapDistance) {
-        windowsSnapped = true;
-        toolbarDockedToScreen = false;
-        toolbarOnRight = false;
-
-        toolbarX = viewerData->x - toolbarData->width;
-        toolbarY = viewerData->y;
-
-        setWindowPositionIfChanged(toolbarData->window, toolbarX, toolbarY);
-        toolbarData->x = toolbarX;
-        toolbarData->y = toolbarY;
-    }
+    toolbarX = movingData->x;
+    toolbarY = movingData->y;
+    snapToolbarToViewer(activeViewerWindow);
 }
 
 void UI::restoreViewerForTitlebarDrag(
+    SDL_Window* viewer,
     float globalX,
     float globalY,
     float mouseX,
     float mouseY
 ) {
-    SDL_Window* viewer = viewerWindow();
     if (!viewer) {
         return;
     }
 
-    WindowData* viewerData = findWindow(WindowRole::Viewer);
+    WindowData* viewerData = findWindow(viewer);
     if (!viewerData) {
         return;
     }
 
+    updateWindowData(*viewerData);
     const int maximizedWidth = viewerData->width;
 
     if (!SDL_RestoreWindow(viewer) || !SDL_SyncWindow(viewer)) {
@@ -796,7 +891,10 @@ void UI::restoreViewerForTitlebarDrag(
 
     updateWindowData(*viewerData);
 
-    toolbarDockedToScreen = false;
+    const bool moveToolbarWithViewer = viewer == activeViewerWindow && windowsSnapped;
+    if (viewer == activeViewerWindow) {
+        toolbarDockedToScreen = false;
+    }
     titlebarDrag.active = false;
 
     const float horizontalAnchor = maximizedWidth > 0
@@ -810,10 +908,25 @@ void UI::restoreViewerForTitlebarDrag(
         std::lround(globalY - mouseY)
     );
 
-    setWindowPositionIfChanged(viewerData->window, targetX, targetY);
-    updateWindowData(*viewerData);
+    int snappedX = targetX;
+    int snappedY = targetY;
+    if (moveToolbarWithViewer) {
+        snapSnappedWindowsToScreen(snappedX, snappedY);
+    }
 
-    syncSnappedWindowPosition(targetX, targetY);
+    const bool snappedToViewer = snapViewerToNearestViewer(viewerData->window, snappedX, snappedY);
+    if (!snappedToViewer && !moveToolbarWithViewer) {
+        snapWindowToScreen(viewerData->window, snappedX, snappedY);
+    }
+
+    setWindowPositionIfChanged(viewerData->window, snappedX, snappedY);
+    viewerData->x = snappedX;
+    viewerData->y = snappedY;
+    SDL_GetWindowSize(viewerData->window, &viewerData->width, &viewerData->height);
+
+    if (moveToolbarWithViewer) {
+        syncSnappedWindowPosition(snappedX, snappedY);
+    }
     ensureToolbarVisible();
     setToolbarAlwaysOnTop(SDL_GetKeyboardFocus() == viewer);
 
@@ -898,7 +1011,7 @@ void UI::syncSnappedWindowPosition(int x, int y) {
         return;
     }
 
-    WindowData* viewerData = findWindow(WindowRole::Viewer);
+    WindowData* viewerData = activeViewerData();
     WindowData* toolbarData = findWindow(WindowRole::Toolbar);
 
     if (!viewerData || !toolbarData) {
@@ -953,8 +1066,101 @@ void UI::snapWindowToScreen(SDL_Window* window, int& x, int& y) {
     }
 }
 
+bool UI::snapViewerToNearestViewer(SDL_Window* window, int& x, int& y) {
+    WindowData* moving = findWindow(window);
+    if (!moving) {
+        return false;
+    }
+
+    SDL_GetWindowSize(window, &moving->width, &moving->height);
+    bool foundSnap = false;
+    int bestX = x;
+    int bestY = y;
+    int bestDistance = windowSnapDistance * 2 + 1;
+
+    for (WindowData& candidate : windowList) {
+        if (candidate.role != WindowRole::Viewer
+        ||  candidate.window == window
+        ||  !candidate.window
+        ||  (SDL_GetWindowFlags(candidate.window)
+            & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) != 0
+        ) {
+            continue;
+        }
+
+        updateWindowData(candidate);
+        const int candidatePositions[][2] = {
+            {candidate.x + candidate.width, candidate.y},
+            {candidate.x - moving->width, candidate.y},
+            {candidate.x, candidate.y + candidate.height},
+            {candidate.x, candidate.y - moving->height}
+        };
+
+        for (const auto& position : candidatePositions) {
+            const int dx = position[0] - x;
+            const int dy = position[1] - y;
+            if (std::abs(dx) > windowSnapDistance
+            ||  std::abs(dy) > windowSnapDistance) {
+                continue;
+            }
+
+            const int distance = std::abs(dx) + std::abs(dy);
+            if (distance < bestDistance) {
+                foundSnap = true;
+                bestDistance = distance;
+                bestX = position[0];
+                bestY = position[1];
+            }
+        }
+    }
+
+    if (foundSnap) {
+        x = bestX;
+        y = bestY;
+    }
+    return foundSnap;
+}
+
+bool UI::snapToolbarToViewer(SDL_Window* viewer) {
+    WindowData* viewerData = findWindow(viewer);
+    WindowData* toolbarData = findWindow(WindowRole::Toolbar);
+    if (!viewerData || !toolbarData) {
+        return false;
+    }
+
+    SDL_GetWindowSize(viewerData->window, &viewerData->width, &viewerData->height);
+    SDL_GetWindowSize(toolbarData->window, &toolbarData->width, &toolbarData->height);
+
+    if (std::abs(viewerData->y - toolbarData->y) > windowSnapDistance) {
+        return false;
+    }
+
+    const int rightDistance = std::abs(
+        toolbarData->x - (viewerData->x + viewerData->width)
+    );
+    const int leftDistance = std::abs(
+        viewerData->x - (toolbarData->x + toolbarData->width)
+    );
+
+    if (rightDistance > windowSnapDistance && leftDistance > windowSnapDistance) {
+        return false;
+    }
+
+    toolbarOnRight = rightDistance <= leftDistance;
+    toolbarX = toolbarOnRight
+        ? viewerData->x + viewerData->width
+        : viewerData->x - toolbarData->width;
+    toolbarY = viewerData->y;
+    windowsSnapped = true;
+    toolbarDockedToScreen = false;
+
+    setWindowPositionIfChanged(toolbarData->window, toolbarX, toolbarY);
+    updateWindowData(*toolbarData);
+    return true;
+}
+
 void UI::snapSnappedWindowsToScreen(int& x, int& y) {
-    WindowData* viewerData = findWindow(WindowRole::Viewer);
+    WindowData* viewerData = activeViewerData();
     WindowData* toolbarData = findWindow(WindowRole::Toolbar);
 
     if (!viewerData || !toolbarData) {
@@ -997,7 +1203,7 @@ void UI::snapSnappedWindowsToScreen(int& x, int& y) {
 }
 
 void UI::dockToolbarToNearestScreenSide() {
-    WindowData* viewerData = findWindow(WindowRole::Viewer);
+    WindowData* viewerData = activeViewerData();
     WindowData* toolbarData = findWindow(WindowRole::Toolbar);
 
     if (!viewerData || !toolbarData) {
@@ -1041,7 +1247,7 @@ void UI::updateSnappedWindowPosition() {
         return;
     }
 
-    SDL_Window* viewer = viewerWindow();
+    SDL_Window* viewer = activeViewerWindow ? activeViewerWindow : viewerWindow();
     SDL_Window* toolbar = toolbarWindow();
 
     if (!viewer || !toolbar) {
@@ -1054,7 +1260,7 @@ void UI::updateSnappedWindowPosition() {
         return;
     }
 
-    WindowData* viewerData = findWindow(WindowRole::Viewer);
+    WindowData* viewerData = activeViewerData();
     WindowData* toolbarData = findWindow(WindowRole::Toolbar);
 
     updateWindowData(*viewerData);
@@ -1073,12 +1279,14 @@ void UI::updateSnappedWindowPosition() {
 void UI::handleViewerMaximized() {
     dockToolbarToNearestScreenSide();
     ensureToolbarVisible();
-    setToolbarAlwaysOnTop(SDL_GetKeyboardFocus() == viewerWindow());
+    setToolbarAlwaysOnTop(
+        SDL_GetKeyboardFocus() == (activeViewerWindow ? activeViewerWindow : viewerWindow())
+    );
     updateAllWindowData();
 }
 
 void UI::handleViewerRestored() {
-    WindowData* viewerData = findWindow(WindowRole::Viewer);
+    WindowData* viewerData = activeViewerData();
     WindowData* toolbarData = findWindow(WindowRole::Toolbar);
 
     if (!viewerData || !toolbarData) {
@@ -1121,7 +1329,8 @@ SDL_HitTestResult SDLCALL UI::viewerHitTest(
 ) {
     if (!window || !area
     || (SDL_GetWindowFlags(window) & SDL_WINDOW_RESIZABLE) == 0
-    || (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0) {
+    || (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0
+    ) {
         return SDL_HITTEST_NORMAL;
     }
 

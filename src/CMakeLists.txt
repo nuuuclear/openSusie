@@ -2,6 +2,8 @@ set(openSusie_sources
     app/main.cpp
     app/App.cpp
     app/App.h
+    app/InstanceRelay.cpp
+    app/InstanceRelay.h
     core/FileSystem.cpp
     core/FileSystem.h
     core/FileAssociations.h

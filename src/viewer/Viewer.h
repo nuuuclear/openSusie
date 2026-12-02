@@ -36,7 +36,7 @@ public:
         bool registerFileAssociations = false;
     };
 
-    explicit Viewer(App* app);
+    Viewer(App* app, SDL_Window* window, SDL_Renderer* renderer);
     ~Viewer();
 
     void event(const SDL_Event& event);
@@ -64,6 +64,8 @@ public:
     const std::vector<std::string>& getRecentFiles() const;
 
     void setNativeMenu(NativeMenu* menu);
+    NativeMenu* getNativeMenu() const { return nativeMenu; }
+    SDL_Window* window() const { return viewerWindow; }
 
     std::map<std::string, std::vector<LoadedPlugin*>> getDecoderOptions();
     std::string decoderPreference(const std::string& extension) const;
@@ -93,6 +95,8 @@ private:
     void zoomBy(float factor);
 private:
     SDL_Texture* texture = nullptr;
+    SDL_Window* viewerWindow = nullptr;
+    SDL_Renderer* viewerRenderer = nullptr;
 
     WindowTitlebar titlebar;
     void handleTitlebarAction(const SDL_Event& event);

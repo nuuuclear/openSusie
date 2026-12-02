@@ -5,6 +5,10 @@
       "action": "open"
     },
     {
+      "label": "New Viewer",
+      "action": "new_window"
+    },
+    {
       "label": "Open Recent",
       "action": "recent"
     },

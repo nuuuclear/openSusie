@@ -54,6 +54,12 @@ public:
     SDL_Renderer* toolbarRenderer() const;
     SDL_Window* playerWindow() const;
     SDL_Renderer* playerRenderer() const;
+    SDL_Window* createViewerWindow(
+        const std::string& title,
+        int width,
+        int height
+    );
+    bool isViewerWindow(SDL_Window* window) const;
 
     SDL_Window* window(WindowRole role) const;
     SDL_Renderer* renderer(WindowRole role) const;
@@ -75,9 +81,13 @@ public:
     void present();
 
     void setViewerVisible(bool visible);
+    void setViewerVisible(SDL_Window* window, bool visible);
 
     void toggleViewerMaximize();
+    void toggleViewerMaximize(SDL_Window* window);
     void resizeViewer(int width, int height);
+    void resizeViewer(SDL_Window* window, int width, int height);
+    void setActiveViewerWindow(SDL_Window* window);
     
     void minimizeWindows();
     bool raiseWindow(SDL_Window* window);
@@ -87,6 +97,7 @@ public:
 
     void moveWindowFromTitlebar(SDL_Window* window, int targetX, int targetY);
     void restoreViewerForTitlebarDrag(
+        SDL_Window* window,
         float globalX,
         float globalY,
         float mouseX,
@@ -118,11 +129,14 @@ private:
     bool windowsSnapped = true;
     bool toolbarOnRight = false;
     bool toolbarDockedToScreen = false;
+    SDL_Window* activeViewerWindow = nullptr;
 
     static constexpr int windowSnapDistance = 8;
 
     WindowData* findWindow(SDL_Window* window);
     const WindowData* findWindow(SDL_Window* window) const;
+    WindowData* activeViewerData();
+    const WindowData* activeViewerData() const;
     WindowData* findWindow(WindowRole role);
     const WindowData* findWindow(WindowRole role) const;
 
@@ -147,6 +161,8 @@ private:
     void updateSnappedWindowPosition();
 
     void snapWindowToScreen(SDL_Window* window, int& x, int& y);
+    bool snapViewerToNearestViewer(SDL_Window* window, int& x, int& y);
+    bool snapToolbarToViewer(SDL_Window* viewer);
     void snapSnappedWindowsToScreen(int& viewerX, int& viewerY);
     void dockToolbarToNearestScreenSide();
 

@@ -2,8 +2,8 @@
 #include <SDL3/SDL.h>
 
 #include "app/App.h"
+#include "app/InstanceRelay.h"
 #include "ui/ButtonsWindow.h"
-#include "ui/NativeMenu.h"
 #include "viewer/Viewer.h"
 #include "Core/Paths.h"
 #include "core/ThumbnailGenerator.h"
@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <iostream>
 #include <memory>
+#include <vector>
 
 namespace {
 int createThumbnail(char* const* argv) {
@@ -64,6 +65,21 @@ int main(int argc, char** argv) {
         return createThumbnail(argv);
     }
 
+    std::vector<std::string> startupPaths;
+    startupPaths.reserve(argc > 1 ? static_cast<std::size_t>(argc - 1) : 0);
+    for (int i = 1; i < argc; ++i) {
+        startupPaths.emplace_back(argv[i]);
+    }
+
+    InstanceRelay instanceRelay;
+    const InstanceRelay::Result relayResult = instanceRelay.startOrForward(startupPaths);
+    if (relayResult == InstanceRelay::Result::Forwarded) {
+        return 0;
+    }
+    if (relayResult == InstanceRelay::Result::Failed) {
+        return 1;
+    }
+
     AppConfig config;
     config.title = "openSusie";
 
@@ -75,21 +91,33 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    auto viewer = std::make_unique<Viewer>(&app);
+    instanceRelay.setHandler([&app](const std::vector<std::string>& paths) {
+        if (paths.empty()) {
+            app.requestActivate();
+            return;
+        }
+        for (const std::string& path : paths) {
+            app.requestOpenImage(path);
+        }
+    });
 
-    auto pluginsPath = app.getFileSystem().resolve(Paths::Plugins);
-    viewer->loadPlugins(pluginsPath.string());
+    Viewer* viewer = app.createViewer();
+    if (!viewer) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Could not create the initial viewer");
+        return 1;
+    }
 
-    auto menu = std::make_unique<NativeMenu>(&app, viewer.get());
-    viewer->setNativeMenu(menu.get());
-    auto buttons = std::make_unique<ButtonsWindow>(&app, viewer.get(), menu.get());
+    if (!startupPaths.empty()) {
+        viewer->present(startupPaths.front());
+        for (std::size_t i = 1; i < startupPaths.size(); ++i) {
+            app.openImage(startupPaths[i]);
+        }
+    }
 
-    if (argc > 1) viewer->present(argv[1]);
-
-    app.addSubroutine(std::move(viewer));
-    app.addSubroutine(std::move(buttons));
+    app.addSubroutine(std::make_unique<ButtonsWindow>(&app));
 
     app.run();
+    instanceRelay.stop();
     
     return 0;
 }
