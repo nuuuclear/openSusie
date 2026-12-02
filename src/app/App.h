@@ -9,6 +9,7 @@
 
 #include "core/FileSystem.h"
 #include "core/Subroutine.h"
+#include "plugin/PluginManager.h"
 #include "ui/UI.h"
 
 class Viewer;
@@ -55,9 +56,11 @@ private:
     bool running = false;
     int viewerWidth = 256;
     int viewerHeight = 240;
+    bool pluginsLoaded = false;
 
     static bool SDLCALL eventWatch(void* userdata, SDL_Event* event);
 
+    PluginManager pluginManager;
     std::vector<std::unique_ptr<Subroutine>> subroutines;
     std::vector<std::unique_ptr<class Viewer>> viewers;
     std::vector<std::unique_ptr<class NativeMenu>> menus;

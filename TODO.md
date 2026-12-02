@@ -13,6 +13,4 @@
 
 ### Needs fixing:
 - Archive plugins, these sometimes wont load or will behave weirdly
-- Input handling in the UI
-    Especially the mouse on the toolbar, clicks are handled as falling edge which causes buttons to be press when dragging windows sometimes.
 - Performance issues with the GIF plugin (or maybe animation in general).

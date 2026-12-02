@@ -30,12 +30,25 @@ void showSplash(const std::filesystem::path& path) {
         return;
     }
 
-    SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
+    SDL_Renderer* renderer = nullptr;
+    const int driverCount = SDL_GetNumRenderDrivers();
+    for (int i = 0; i < driverCount; ++i) {
+        const char* driver = SDL_GetRenderDriver(i);
+        if (driver && SDL_strcasecmp(driver, "software") != 0) {
+            renderer = SDL_CreateRenderer(window, driver);
+            if (renderer) break;
+        }
+    }
+    if (!renderer) {
+        renderer = SDL_CreateRenderer(window, "software");
+    }
     if (!renderer) {
         SDL_DestroyWindow(window);
         SDL_DestroySurface(surface);
         return;
     }
+
+    SDL_SetRenderVSync(renderer, 1);
 
     SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
     SDL_DestroySurface(surface);
@@ -72,6 +85,7 @@ App::~App() {
     subroutines.clear();
     viewers.clear();
     menus.clear();
+    pluginManager.unloadPlugins();
     userInterface.shutdown();
     SDL_Quit();
 }
@@ -79,6 +93,8 @@ App::~App() {
 bool App::init(const AppConfig& config) {
     viewerWidth = config.windowWidth;
     viewerHeight = config.windowHeight;
+
+    SDL_SetHint(SDL_HINT_RENDER_VSYNC, "1");
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Video failed to init: %s", SDL_GetError());
@@ -164,9 +180,13 @@ Viewer* App::createViewer(bool additionalWindow) {
         return nullptr;
     }
 
-    auto viewer = std::make_unique<Viewer>(this, window, renderer);
-    const auto pluginsPath = filesys.resolve(Paths::Plugins);
-    viewer->loadPlugins(pluginsPath.string());
+    if (!pluginsLoaded) {
+        pluginManager.loadPluginsFromFolder(filesys.resolve(Paths::Plugins));
+        pluginsLoaded = true;
+    }
+
+    auto viewer = std::make_unique<Viewer>(this, window, renderer, pluginManager);
+    viewer->initializePlugins();
 
     auto menu = std::make_unique<NativeMenu>(this, viewer.get());
     viewer->setNativeMenu(menu.get());
@@ -326,10 +346,36 @@ void App::step() {
         }
     };
 
-    if (receivedEvent) dispatchEvent(event);
+    SDL_Event pendingMotion{};
+    bool hasPendingMotion = false;
+    auto dispatchQueuedEvent = [&](const SDL_Event& queuedEvent) {
+        if (queuedEvent.type == SDL_EVENT_MOUSE_MOTION) {
+            if (hasPendingMotion
+            &&  pendingMotion.motion.windowID != queuedEvent.motion.windowID
+            ) {
+                dispatchEvent(pendingMotion);
+                hasPendingMotion = false;
+            }
+
+            pendingMotion = queuedEvent;
+            hasPendingMotion = true;
+            return;
+        }
+
+        if (hasPendingMotion) {
+            dispatchEvent(pendingMotion);
+            hasPendingMotion = false;
+        }
+        dispatchEvent(queuedEvent);
+    };
+
+    if (receivedEvent) dispatchQueuedEvent(event);
+    
     while (SDL_PollEvent(&event)) {
-        dispatchEvent(event);
+        dispatchQueuedEvent(event);
     }
+
+    if (hasPendingMotion) dispatchEvent(pendingMotion);
 
     uint64_t currentCounter = SDL_GetPerformanceCounter();
 

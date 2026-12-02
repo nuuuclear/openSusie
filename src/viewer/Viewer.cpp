@@ -1,8 +1,10 @@
 #include "Viewer.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <limits>
@@ -66,12 +68,72 @@ std::vector<std::string> dialogExtensions(const std::string& pluginExtensions) {
 std::string pluginIdentifier(const LoadedPlugin& plugin) {
     return std::filesystem::path(plugin.path).filename().string();
 }
+
+SDL_Texture* createCheckerboardTexture(SDL_Renderer* renderer) {
+    constexpr int tileSize = 32;
+    constexpr int squareSize = tileSize / 2;
+    std::array<std::uint8_t, tileSize * tileSize * 4> pixels{};
+    for (int y = 0; y < tileSize; ++y) {
+        for (int x = 0; x < tileSize; ++x) {
+            const std::uint8_t color = ((x / squareSize + y / squareSize) % 2 == 0)
+                ? 112
+                : 72;
+            const std::size_t offset = static_cast<std::size_t>(y * tileSize + x) * 4;
+            pixels[offset] = color;
+            pixels[offset + 1] = color;
+            pixels[offset + 2] = color;
+            pixels[offset + 3] = 255;
+        }
+    }
+
+    SDL_Surface* surface = SDL_CreateSurfaceFrom(
+        tileSize,
+        tileSize,
+        SDL_PIXELFORMAT_RGBA32,
+        pixels.data(),
+        tileSize * 4
+    );
+    if (!surface) {
+        SDL_LogError(
+            SDL_LOG_CATEGORY_APPLICATION,
+            "Could not create checkerboard surface: %s",
+            SDL_GetError()
+        );
+        return nullptr;
+    }
+
+    SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
+    SDL_DestroySurface(surface);
+    if (!texture) {
+        SDL_LogError(
+            SDL_LOG_CATEGORY_APPLICATION,
+            "Could not create checkerboard texture: %s",
+            SDL_GetError()
+        );
+        return nullptr;
+    }
+
+    if (!SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST)
+    ||  !SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE)
+    ) {
+        SDL_LogError(
+            SDL_LOG_CATEGORY_APPLICATION,
+            "Could not configure checkerboard texture: %s",
+            SDL_GetError()
+        );
+        SDL_DestroyTexture(texture);
+        return nullptr;
+    }
+
+    return texture;
+}
 } // namespace
 
-Viewer::Viewer(App* app, SDL_Window* window, SDL_Renderer* renderer)
+Viewer::Viewer(App* app, SDL_Window* window, SDL_Renderer* renderer, PluginManager& plugins)
 :   Subroutine(app),
     viewerWindow(window),
-    viewerRenderer(renderer) {
+    viewerRenderer(renderer),
+    pm(plugins) {
     loadSettings();
 
     const auto resourcePath = app->getFileSystem().resolve(Paths::Resources, "");
@@ -85,6 +147,10 @@ Viewer::Viewer(App* app, SDL_Window* window, SDL_Renderer* renderer)
         },
         resourcePath.string()
     );
+
+    if (viewerRenderer) {
+        checkerboardTexture = createCheckerboardTexture(viewerRenderer);
+    }
 }
 
 Viewer::~Viewer() {
@@ -92,6 +158,10 @@ Viewer::~Viewer() {
     if (texture) {
         SDL_DestroyTexture(texture);
         texture = nullptr;
+    }
+    if (checkerboardTexture) {
+        SDL_DestroyTexture(checkerboardTexture);
+        checkerboardTexture = nullptr;
     }
     titlebar.shutdown();
     app->ui().unregisterWindow(viewerWindow);
@@ -1188,26 +1258,38 @@ void Viewer::draw() {
             SDL_RenderFillRect(renderer, nullptr);
 
         } else if (viewerSettings.background == Background::Checkerboard) {
-            constexpr int checkerSize = 16;
-            for (int y = imageArea.y; y < imageArea.y + imageArea.h; y += checkerSize) {
-                for (int x = 0; x < imageArea.w; x += checkerSize) {
-                    const bool lightSquare = ((x / checkerSize) + (y / checkerSize)) % 2 == 0;
-                    SDL_SetRenderDrawColor(
-                        renderer,
-                        lightSquare ? 112 : 72,
-                        lightSquare ? 112 : 72,
-                        lightSquare ? 112 : 72,
-                        255
+            const bool checkerboardDrawn = checkerboardTexture
+                && SDL_RenderTextureTiled(renderer, checkerboardTexture, nullptr, 1.0f, nullptr);
+            if (!checkerboardDrawn) {
+                if (checkerboardTexture) {
+                    SDL_LogError(
+                        SDL_LOG_CATEGORY_APPLICATION,
+                        "Could not draw checkerboard background: %s",
+                        SDL_GetError()
                     );
+                }
 
-                    const SDL_FRect checker{
-                        static_cast<float>(x),
-                        static_cast<float>(y),
-                        static_cast<float>(checkerSize),
-                        static_cast<float>(checkerSize)
-                    };
+                constexpr int checkerSize = 16;
+                for (int y = imageArea.y; y < imageArea.y + imageArea.h; y += checkerSize) {
+                    for (int x = 0; x < imageArea.w; x += checkerSize) {
+                        const bool lightSquare = ((x / checkerSize) + (y / checkerSize)) % 2 == 0;
+                        SDL_SetRenderDrawColor(
+                            renderer,
+                            lightSquare ? 112 : 72,
+                            lightSquare ? 112 : 72,
+                            lightSquare ? 112 : 72,
+                            255
+                        );
 
-                    SDL_RenderFillRect(renderer, &checker);
+                        const SDL_FRect checker{
+                            static_cast<float>(x),
+                            static_cast<float>(y),
+                            static_cast<float>(checkerSize),
+                            static_cast<float>(checkerSize)
+                        };
+
+                        SDL_RenderFillRect(renderer, &checker);
+                    }
                 }
             }
         } else {
@@ -1245,8 +1327,7 @@ void Viewer::draw() {
     );
 }
 
-void Viewer::loadPlugins(const std::string& dirPath) {
-    pm.loadPluginsFromFolder(dirPath);
+void Viewer::initializePlugins() {
     if (viewerSettings.registerFileAssociations) {
         std::string error;
         if (!FileAssociations::setEnabled(true, pm.getImageFileExtensions(), error)) {
@@ -1334,17 +1415,25 @@ void Viewer::rebuildRect() {
 void Viewer::handleZoom(const SDL_Event& event) {
     if (!texture) return;
 
-    if (event.wheel.y > 0) {
-        zoomBy(zoomFactor);
-    } else if (event.wheel.y < 0) {
-        zoomBy(1.0f / zoomFactor);
+    mouseX = event.wheel.mouse_x;
+    mouseY = event.wheel.mouse_y;
+
+    float wheelY = event.wheel.y;
+    if (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
+        wheelY = -wheelY;
+    }
+
+    if (wheelY != 0.0f) {
+        zoomBy(std::pow(zoomFactor, wheelY));
     }
 }
 
 void Viewer::zoomBy(float factor) {
     if (!texture) return;
 
-    float oldZoom = zoom;
+    const float oldZoom = zoom;
+    const float oldCenterX = destRect.x + destRect.w * 0.5f;
+    const float oldCenterY = destRect.y + destRect.h * 0.5f;
     zoom = std::clamp(zoom * factor, minZoom, maxZoom);
 
     if (zoom == oldZoom) return;
@@ -1354,20 +1443,26 @@ void Viewer::zoomBy(float factor) {
     if (!viewerSettings.zoomToCursor
     ||  SDL_GetMouseFocus() != viewerWindow
     ) {
-        anchorX = destRect.x + destRect.w * 0.5f;
-        anchorY = destRect.y + destRect.h * 0.5f;
+        anchorX = oldCenterX;
+        anchorY = oldCenterY;
     }
 
-    float relativeX = (anchorX - destRect.x) / destRect.w;
-    float relativeY = (anchorY - destRect.y) / destRect.h;
-
+    const float zoomRatio = zoom / oldZoom;
     rebuildRect();
 
-    imageX = anchorX - relativeX * destRect.w;
-    imageY = anchorY - relativeY * destRect.h;
-
+    const float newCenterX = anchorX - (anchorX - oldCenterX) * zoomRatio;
+    const float newCenterY = anchorY - (anchorY - oldCenterY) * zoomRatio;
+    imageX = newCenterX - destRect.w * 0.5f;
+    imageY = newCenterY - destRect.h * 0.5f;
     destRect.x = imageX;
     destRect.y = imageY;
+
+    if (dragging) {
+        dragStartMouseX = mouseX;
+        dragStartMouseY = mouseY;
+        dragStartImageX = imageX;
+        dragStartImageY = imageY;
+    }
 }
 
 void Viewer::resetView() {

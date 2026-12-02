@@ -251,6 +251,7 @@ void WindowTitlebar::handleEvent(SDL_Window* window, const SDL_Event& event, UI&
 
                 dragStartGlobalX = globalX;
                 dragStartGlobalY = globalY;
+                SDL_GetWindowPosition(window, &dragStartWindowX, &dragStartWindowY);
             }
 
             return;
@@ -299,6 +300,7 @@ void WindowTitlebar::handleEvent(SDL_Window* window, const SDL_Event& event, UI&
             }
 
             pressDragged = true;
+            ui.setTitlebarDragging(true);
 
             const bool viewerIsMaximized
             =   ui.isViewerWindow(window)
@@ -315,20 +317,14 @@ void WindowTitlebar::handleEvent(SDL_Window* window, const SDL_Event& event, UI&
 
                 dragStartGlobalX = globalX;
                 dragStartGlobalY = globalY;
+                SDL_GetWindowPosition(window, &dragStartWindowX, &dragStartWindowY);
                 return;
             }
         }
 
-        int windowX = 0;
-        int windowY = 0;
-        SDL_GetWindowPosition(window, &windowX, &windowY);
-
-        const int targetX = windowX + static_cast<int>(std::lround(deltaX));
-        const int targetY = windowY + static_cast<int>(std::lround(deltaY));
+        const int targetX = dragStartWindowX + static_cast<int>(std::lround(deltaX));
+        const int targetY = dragStartWindowY + static_cast<int>(std::lround(deltaY));
         ui.moveWindowFromTitlebar(window, targetX, targetY);
-
-        dragStartGlobalX = globalX;
-        dragStartGlobalY = globalY;
 
         return;
     }
@@ -339,6 +335,10 @@ void WindowTitlebar::handleEvent(SDL_Window* window, const SDL_Event& event, UI&
 
         if (event.button.button != pressedMouseButton)
             return;
+
+        if (pressDragged) {
+            ui.setTitlebarDragging(false);
+        }
 
         if (pressedButton >= 0 && !pressDragged) {
             const int releasedButton = buttonAt(
@@ -478,4 +478,6 @@ void WindowTitlebar::resetPress() {
     pressDragged = false;
     dragStartGlobalX = 0.0f;
     dragStartGlobalY = 0.0f;
+    dragStartWindowX = 0;
+    dragStartWindowY = 0;
 }

@@ -96,6 +96,7 @@ public:
     bool isToolbarOnRight() const { return toolbarOnRight; }
 
     void moveWindowFromTitlebar(SDL_Window* window, int targetX, int targetY);
+    void setTitlebarDragging(bool dragging);
     void restoreViewerForTitlebarDrag(
         SDL_Window* window,
         float globalX,
@@ -129,6 +130,7 @@ private:
     bool windowsSnapped = true;
     bool toolbarOnRight = false;
     bool toolbarDockedToScreen = false;
+    bool titlebarDragging = false;
     SDL_Window* activeViewerWindow = nullptr;
 
     static constexpr int windowSnapDistance = 8;

@@ -36,7 +36,7 @@ public:
         bool registerFileAssociations = false;
     };
 
-    Viewer(App* app, SDL_Window* window, SDL_Renderer* renderer);
+    Viewer(App* app, SDL_Window* window, SDL_Renderer* renderer, PluginManager& plugins);
     ~Viewer();
 
     void event(const SDL_Event& event);
@@ -44,7 +44,7 @@ public:
     void draw();
     Sint32 millisecondsUntilUpdate() const override;
 
-    void loadPlugins(const std::string& dirPath);
+    void initializePlugins();
     void present(const std::string& imagePath);
     void closeImage();
     bool hasImage() const;
@@ -95,13 +95,14 @@ private:
     void zoomBy(float factor);
 private:
     SDL_Texture* texture = nullptr;
+    SDL_Texture* checkerboardTexture = nullptr;
     SDL_Window* viewerWindow = nullptr;
     SDL_Renderer* viewerRenderer = nullptr;
 
     WindowTitlebar titlebar;
     void handleTitlebarAction(const SDL_Event& event);
 
-    PluginManager pm;
+    PluginManager& pm;
     
     PluginAnimation animation;
     std::uint32_t animationFrame = 0;

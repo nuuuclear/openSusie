@@ -3,8 +3,181 @@
 #include <algorithm>
 #include <cmath>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include "core/FileSystem.h"
 #include "core/Paths.h"
+
+namespace {
+
+SDL_Renderer* createAcceleratedRenderer(SDL_Window* window) {
+    if (!window) {
+        return nullptr;
+    }
+
+    const int driverCount = SDL_GetNumRenderDrivers();
+    for (int i = 0; i < driverCount; ++i) {
+        const char* driver = SDL_GetRenderDriver(i);
+        if (!driver
+        ||  SDL_strcasecmp(driver, "software") == 0
+        ) {
+            continue;
+        }
+
+        SDL_Renderer* renderer = SDL_CreateRenderer(window, driver);
+        if (renderer) {
+            SDL_LogInfo(
+                SDL_LOG_CATEGORY_APPLICATION,
+                "Using hardware-accelerated SDL renderer: %s",
+                SDL_GetRendererName(renderer)
+            );
+            return renderer;
+        }
+    }
+
+    SDL_LogWarn(
+        SDL_LOG_CATEGORY_APPLICATION,
+        "No accelerated SDL renderer was available; falling back to software"
+    );
+    return SDL_CreateRenderer(window, "software");
+}
+
+#ifdef _WIN32
+bool deferWindowPairPosition(
+    SDL_Window* first,
+    int firstX,
+    int firstY,
+    SDL_Window* second,
+    int secondX,
+    int secondY
+) {
+    const SDL_PropertiesID firstProperties = SDL_GetWindowProperties(first);
+    const SDL_PropertiesID secondProperties = SDL_GetWindowProperties(second);
+    const HWND firstHandle = static_cast<HWND>(SDL_GetPointerProperty(
+        firstProperties,
+        SDL_PROP_WINDOW_WIN32_HWND_POINTER,
+        nullptr
+    ));
+    const HWND secondHandle = static_cast<HWND>(SDL_GetPointerProperty(
+        secondProperties,
+        SDL_PROP_WINDOW_WIN32_HWND_POINTER,
+        nullptr
+    ));
+
+    if (!firstHandle || !secondHandle) {
+        SDL_LogWarn(
+            SDL_LOG_CATEGORY_APPLICATION,
+            "Could not retrieve native window handles for paired movement"
+        );
+        return false;
+    }
+
+    int firstCurrentX = 0;
+    int firstCurrentY = 0;
+    int secondCurrentX = 0;
+    int secondCurrentY = 0;
+    RECT firstRect{};
+    RECT secondRect{};
+    if (!SDL_GetWindowPosition(first, &firstCurrentX, &firstCurrentY)
+    ||  !SDL_GetWindowPosition(second, &secondCurrentX, &secondCurrentY)
+    ) {
+        SDL_LogWarn(
+            SDL_LOG_CATEGORY_APPLICATION,
+            "Could not read paired SDL window positions: %s",
+            SDL_GetError()
+        );
+        return false;
+    }
+
+    if (!GetWindowRect(firstHandle, &firstRect)
+    ||  !GetWindowRect(secondHandle, &secondRect)
+    ) {
+        SDL_LogWarn(
+            SDL_LOG_CATEGORY_APPLICATION,
+            "Could not read paired Win32 window rectangles: Win32 error %lu",
+            GetLastError()
+        );
+        return false;
+    }
+
+    if (firstCurrentX == firstX && firstCurrentY == firstY
+    &&  secondCurrentX == secondX && secondCurrentY == secondY
+    ) {
+        return true;
+    }
+
+    const int firstOuterX = firstRect.left + firstX - firstCurrentX;
+    const int firstOuterY = firstRect.top + firstY - firstCurrentY;
+    const int secondOuterX = secondRect.left + secondX - secondCurrentX;
+    const int secondOuterY = secondRect.top + secondY - secondCurrentY;
+
+    HDWP positions = BeginDeferWindowPos(2);
+    if (!positions) {
+        SDL_LogWarn(
+            SDL_LOG_CATEGORY_APPLICATION,
+            "Could not begin paired window movement: Win32 error %lu",
+            GetLastError()
+        );
+        return false;
+    }
+
+    constexpr UINT flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    positions = DeferWindowPos(
+        positions,
+        firstHandle,
+        nullptr,
+        firstOuterX,
+        firstOuterY,
+        0,
+        0,
+        flags
+    );
+    if (!positions) {
+        SDL_LogWarn(
+            SDL_LOG_CATEGORY_APPLICATION,
+            "Could not defer first paired window position: Win32 error %lu",
+            GetLastError()
+        );
+        return false;
+    }
+
+    positions = DeferWindowPos(
+        positions,
+        secondHandle,
+        nullptr,
+        secondOuterX,
+        secondOuterY,
+        0,
+        0,
+        flags
+    );
+    if (!positions) {
+        SDL_LogWarn(
+            SDL_LOG_CATEGORY_APPLICATION,
+            "Could not defer second paired window position: Win32 error %lu",
+            GetLastError()
+        );
+        return false;
+    }
+
+    if (!EndDeferWindowPos(positions)) {
+        SDL_LogWarn(
+            SDL_LOG_CATEGORY_APPLICATION,
+            "Could not apply paired window positions: Win32 error %lu",
+            GetLastError()
+        );
+        return false;
+    }
+    return true;
+}
+#endif
+
+} // namespace
 
 UI::~UI() {
     shutdown();
@@ -144,7 +317,7 @@ bool UI::createManagedWindow(
         return false;
     }
 
-    data.renderer = SDL_CreateRenderer(data.window, nullptr);
+    data.renderer = createAcceleratedRenderer(data.window);
     if (!data.renderer) {
         SDL_LogError(
             SDL_LOG_CATEGORY_APPLICATION,
@@ -154,6 +327,13 @@ bool UI::createManagedWindow(
         );
         SDL_DestroyWindow(data.window);
         return false;
+    }
+    if (!SDL_SetRenderVSync(data.renderer, 1)) {
+        SDL_LogWarn(
+            SDL_LOG_CATEGORY_APPLICATION,
+            "Could not enable vertical synchronization: %s",
+            SDL_GetError()
+        );
     }
 
     data.ownsWindow = true;
@@ -166,6 +346,7 @@ bool UI::createManagedWindow(
 }
 
 void UI::shutdown() {
+    setTitlebarDragging(false);
     destroyManagedWindows();
 
     viewerX = 0;
@@ -741,58 +922,12 @@ void UI::setWindowPosition(SDL_Window* window, int x, int y) {
     }
 }
 
-namespace {
-
-struct TitlebarDragSession {
-    bool active = false;
-    SDL_Window* window = nullptr;
-    float mouseX = 0.0f;
-    float mouseY = 0.0f;
-    int windowX = 0;
-    int windowY = 0;
-    Uint64 lastTick = 0;
-};
-
-TitlebarDragSession titlebarDrag;
-
-} // namespace
-
 void UI::moveWindowFromTitlebar(SDL_Window* window, int targetX, int targetY) {
     if (!window) {
         return;
     }
 
-    {
-        float globalX = 0.0f;
-        float globalY = 0.0f;
-        const SDL_MouseButtonFlags buttons = SDL_GetGlobalMouseState(&globalX, &globalY);
-        const Uint64 now = SDL_GetTicks();
-
-        if ((buttons & SDL_BUTTON_LMASK) == 0) {
-            titlebarDrag.active = false;
-        } else {
-            if (!titlebarDrag.active
-            ||  titlebarDrag.window != window
-            ||  now - titlebarDrag.lastTick > 250
-            ) {
-                int currentX = 0;
-                int currentY = 0;
-                SDL_GetWindowPosition(window, &currentX, &currentY);
-
-                titlebarDrag.active = true;
-                titlebarDrag.window = window;
-                titlebarDrag.mouseX = globalX;
-                titlebarDrag.mouseY = globalY;
-                titlebarDrag.windowX = currentX;
-                titlebarDrag.windowY = currentY;
-            }
-
-            titlebarDrag.lastTick = now;
-
-            targetX = titlebarDrag.windowX + static_cast<int>(std::lround(globalX - titlebarDrag.mouseX));
-            targetY = titlebarDrag.windowY + static_cast<int>(std::lround(globalY - titlebarDrag.mouseY));
-        }
-    }
+    setTitlebarDragging(true);
 
     WindowData* movingData = findWindow(window);
     if (!movingData) {
@@ -838,15 +973,17 @@ void UI::moveWindowFromTitlebar(SDL_Window* window, int targetX, int targetY) {
             snapWindowToScreen(window, targetX, targetY);
         }
 
-        setWindowPositionIfChanged(window, targetX, targetY);
         movingData->x = targetX;
         movingData->y = targetY;
         SDL_GetWindowSize(window, &movingData->width, &movingData->height);
 
         if (moveToolbarWithViewer) {
             syncSnappedWindowPosition(targetX, targetY);
-        } else if (window == activeViewerWindow && !toolbarDockedToScreen) {
-            snapToolbarToViewer(window);
+        } else {
+            setWindowPositionIfChanged(window, targetX, targetY);
+            if (window == activeViewerWindow && !toolbarDockedToScreen) {
+                snapToolbarToViewer(window);
+            }
         }
         return;
     }
@@ -859,6 +996,29 @@ void UI::moveWindowFromTitlebar(SDL_Window* window, int targetX, int targetY) {
     toolbarX = movingData->x;
     toolbarY = movingData->y;
     snapToolbarToViewer(activeViewerWindow);
+}
+
+void UI::setTitlebarDragging(bool dragging) {
+    if (titlebarDragging == dragging) {
+        return;
+    }
+
+    titlebarDragging = dragging;
+    const int vsync = dragging ? 0 : 1;
+    for (WindowData& data : windowList) {
+        if (data.role != WindowRole::Viewer || !data.renderer) {
+            continue;
+        }
+
+        if (!SDL_SetRenderVSync(data.renderer, vsync)) {
+            SDL_LogWarn(
+                SDL_LOG_CATEGORY_APPLICATION,
+                "Could not %s viewer renderer VSync during titlebar drag: %s",
+                dragging ? "disable" : "restore",
+                SDL_GetError()
+            );
+        }
+    }
 }
 
 void UI::restoreViewerForTitlebarDrag(
@@ -895,7 +1055,6 @@ void UI::restoreViewerForTitlebarDrag(
     if (viewer == activeViewerWindow) {
         toolbarDockedToScreen = false;
     }
-    titlebarDrag.active = false;
 
     const float horizontalAnchor = maximizedWidth > 0
         ? mouseX / static_cast<float>(maximizedWidth)
@@ -919,13 +1078,14 @@ void UI::restoreViewerForTitlebarDrag(
         snapWindowToScreen(viewerData->window, snappedX, snappedY);
     }
 
-    setWindowPositionIfChanged(viewerData->window, snappedX, snappedY);
     viewerData->x = snappedX;
     viewerData->y = snappedY;
     SDL_GetWindowSize(viewerData->window, &viewerData->width, &viewerData->height);
 
     if (moveToolbarWithViewer) {
         syncSnappedWindowPosition(snappedX, snappedY);
+    } else {
+        setWindowPositionIfChanged(viewerData->window, snappedX, snappedY);
     }
     ensureToolbarVisible();
     setToolbarAlwaysOnTop(SDL_GetKeyboardFocus() == viewer);
@@ -1027,7 +1187,24 @@ void UI::syncSnappedWindowPosition(int x, int y) {
 
     toolbarY = y;
 
+#ifdef _WIN32
+    if (!deferWindowPairPosition(
+        viewerData->window,
+        x,
+        y,
+        toolbarData->window,
+        toolbarX,
+        toolbarY
+    )) {
+        setWindowPositionIfChanged(viewerData->window, x, y);
+        setWindowPositionIfChanged(toolbarData->window, toolbarX, toolbarY);
+    }
+#else
+    setWindowPositionIfChanged(viewerData->window, x, y);
     setWindowPositionIfChanged(toolbarData->window, toolbarX, toolbarY);
+#endif
+    viewerData->x = x;
+    viewerData->y = y;
     toolbarData->x = toolbarX;
     toolbarData->y = toolbarY;
 }

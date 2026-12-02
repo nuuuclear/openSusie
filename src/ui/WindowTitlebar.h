@@ -63,6 +63,8 @@ private:
 
     float dragStartGlobalX = 0.0f;
     float dragStartGlobalY = 0.0f;
+    int dragStartWindowX = 0;
+    int dragStartWindowY = 0;
 
     int buttonAt(SDL_Window* window, float x, float y) const;
 

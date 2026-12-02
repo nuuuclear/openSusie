@@ -92,6 +92,27 @@ bool create(
     }
 
     thumbnail.pixels.resize(static_cast<std::size_t>(outputWidth) * outputHeight * 4);
+    struct Sample {
+        int first;
+        int second;
+        double fraction;
+    };
+
+    std::vector<Sample> horizontalSamples(static_cast<std::size_t>(outputWidth));
+    for (int x = 0; x < outputWidth; ++x) {
+        const double sourceX = std::clamp(
+            (x + 0.5) * decoded.width / outputWidth - 0.5,
+            0.0,
+            static_cast<double>(decoded.width - 1)
+        );
+        const int x0 = static_cast<int>(sourceX);
+        horizontalSamples[static_cast<std::size_t>(x)] = {
+            x0,
+            std::min(x0 + 1, decoded.width - 1),
+            sourceX - x0
+        };
+    }
+
     for (int y = 0; y < outputHeight; ++y) {
         const double sourceY = std::clamp(
             (y + 0.5) * decoded.height / outputHeight - 0.5,
@@ -101,32 +122,26 @@ bool create(
         const int y0 = static_cast<int>(sourceY);
         const int y1 = std::min(y0 + 1, decoded.height - 1);
         const double fractionY = sourceY - y0;
+        const std::size_t sourceRow0 = static_cast<std::size_t>(y0) * decoded.width * 4;
+        const std::size_t sourceRow1 = static_cast<std::size_t>(y1) * decoded.width * 4;
 
         for (int x = 0; x < outputWidth; ++x) {
-            const double sourceX = std::clamp(
-                (x + 0.5) * decoded.width / outputWidth - 0.5,
-                0.0,
-                static_cast<double>(decoded.width - 1)
-            );
-            const int x0 = static_cast<int>(sourceX);
-            const int x1 = std::min(x0 + 1, decoded.width - 1);
-            const double fractionX = sourceX - x0;
+            const Sample& sample = horizontalSamples[static_cast<std::size_t>(x)];
+            const std::size_t source0 = sourceRow0 + static_cast<std::size_t>(sample.first) * 4;
+            const std::size_t source1 = sourceRow0 + static_cast<std::size_t>(sample.second) * 4;
+            const std::size_t source2 = sourceRow1 + static_cast<std::size_t>(sample.first) * 4;
+            const std::size_t source3 = sourceRow1 + static_cast<std::size_t>(sample.second) * 4;
+            const std::size_t destination
+                = (static_cast<std::size_t>(y) * outputWidth + x) * 4;
 
             for (int channel = 0; channel < 4; ++channel) {
-                const std::size_t destination
-                    = (static_cast<std::size_t>(y) * outputWidth + x) * 4 + channel;
-                const auto sourcePixel = [&](int sourcePixelX, int sourcePixelY) {
-                    return decoded.pixels[
-                        (static_cast<std::size_t>(sourcePixelY) * decoded.width + sourcePixelX) * 4
-                        + channel
-                    ];
-                };
-                thumbnail.pixels[destination] = interpolate(
-                    sourcePixel(x0, y0),
-                    sourcePixel(x1, y0),
-                    sourcePixel(x0, y1),
-                    sourcePixel(x1, y1),
-                    fractionX,
+                const std::size_t offset = static_cast<std::size_t>(channel);
+                thumbnail.pixels[destination + offset] = interpolate(
+                    decoded.pixels[source0 + offset],
+                    decoded.pixels[source1 + offset],
+                    decoded.pixels[source2 + offset],
+                    decoded.pixels[source3 + offset],
+                    sample.fraction,
                     fractionY
                 );
             }
